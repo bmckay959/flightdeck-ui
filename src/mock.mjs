@@ -1,0 +1,217 @@
+// The demo implements the same request boundary as the host driver.
+// State belongs to this tab and is discarded on reload.
+const hour = 3600000;
+const definitions = [
+  [
+    'ProcessOrder',
+    'workflows',
+    'orders',
+    'Validate order',
+    'Reserve inventory',
+    'Authorize payment',
+    'Dispatch order',
+    'Send confirmation',
+  ],
+  ['SendReceipt', 'jobs', 'mail'],
+  [
+    'SyncInventory',
+    'workflows',
+    'catalog',
+    'Fetch supplier feed',
+    'Match products',
+    'Update stock',
+  ],
+  ['GenerateInvoice', 'jobs', 'billing'],
+  [
+    'OnboardCustomer',
+    'workflows',
+    'default',
+    'Create account',
+    'Set preferences',
+    'Send welcome mail',
+  ],
+  ['RefreshSearchIndex', 'jobs', 'catalog'],
+  ['CollectPayment', 'workflows', 'billing', 'Verify balance', 'Collect funds', 'Record payment'],
+  ['ExportReport', 'jobs', 'reports'],
+  [
+    'FulfillShipment',
+    'workflows',
+    'orders',
+    'Allocate stock',
+    'Request carrier label',
+    'Notify customer',
+  ],
+  ['DeliverWebhook', 'jobs', 'events'],
+];
+const descriptions = {
+  'Validate order': 'Check the shipping address and verify that each item can be ordered.',
+  'Reserve inventory': 'Hold the requested quantities until payment is authorized.',
+  'Authorize payment': 'Ask the payment provider to approve the order total before dispatch.',
+  'Dispatch order': 'Send the approved order to the warehouse for packing.',
+  'Send confirmation': 'Email the customer the order number and shipping details.',
+  'Fetch supplier feed': 'Download the latest availability from the supplier.',
+  'Match products': 'Match supplier SKUs to products in the catalog.',
+  'Update stock': 'Save the new quantities for the matched products.',
+  'Create account': 'Create the customer profile and workspace.',
+  'Set preferences': 'Apply the customer’s notification and language preferences.',
+  'Send welcome mail': 'Send a welcome message with a link to the workspace.',
+  'Verify balance': 'Check the unpaid balance on the invoice.',
+  'Collect funds': 'Request payment for the outstanding amount.',
+  'Record payment': 'Apply the payment to the invoice.',
+  'Allocate stock': 'Assign the order to a warehouse with stock.',
+  'Request carrier label': 'Get a shipping label and tracking number from the carrier.',
+  'Notify customer': 'Send the tracking link to the customer.',
+};
+export function createMock(now = Date.now) {
+  const start = now();
+  let seed = 42;
+  function random() {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  }
+  const rows = [];
+  for (let bucket = 0; bucket < 24; bucket++) {
+    const count = [
+      56, 42, 58, 43, 36, 44, 65, 59, 32, 38, 26, 30, 14, 18, 21, 15, 23, 47, 39, 48, 35, 26, 36,
+      24,
+    ][bucket];
+    for (let j = 0; j < count; j++) {
+      const i = rows.length;
+      const [name, kind, queue, ...steps] =
+        definitions[i < 10 ? i : Math.floor(random() * definitions.length)];
+      const status =
+        [
+          'running',
+          'completed',
+          'failed',
+          'completed',
+          'waiting',
+          'running',
+          'completed',
+          'failed',
+          'completed',
+          'completed',
+        ][i] ??
+        (i < 40 && i % 4 === 0
+          ? 'running'
+          : i < 90 && i % 6 === 0
+            ? 'waiting'
+            : random() < 0.028
+              ? 'failed'
+              : 'completed');
+      const duration_ms = Math.ceil(random() * (kind === 'jobs' ? 4800 : 52000)) + 50;
+      const started_at = new Date(start - (bucket + (j + 1) / (count + 1)) * hour).toISOString();
+      rows.push({
+        name,
+        kind,
+        queue,
+        started_at,
+        id: (kind === 'jobs' ? 'jb_' : 'wf_') + (0xa257fc - i * 131).toString(16),
+        status,
+        duration_ms: ['waiting', 'running'].includes(status) ? null : duration_ms,
+        revision: 1,
+        retryable: status === 'failed',
+        steps,
+      });
+    }
+  }
+  function summary({ steps, ...item }) {
+    return item;
+  }
+  function detail(row) {
+    const steps = row.steps.length ? row.steps : [row.name];
+    const active =
+      row.status === 'completed'
+        ? steps.length
+        : Math.min(steps.length >= 5 ? 2 : 1, steps.length - 1);
+    return {
+      ...summary(row),
+      steps: steps.map((name, i) => {
+        const status = i < active ? 'completed' : i > active ? 'pending' : row.status;
+        const attempts = [];
+        if (status !== 'pending') {
+          const failed = status === 'failed' || (i === active && row.revision > 1);
+          if (failed)
+            for (let attempt = 1; attempt <= 3; attempt++)
+              attempts.push({
+                status: 'failed',
+                message:
+                  'Upstream request timed out. No response received from the ' +
+                  row.queue +
+                  ' service.',
+              });
+          if (status !== 'failed') attempts.push({ status, message: null });
+        }
+        return { name, description: descriptions[name], status, attempts };
+      }),
+    };
+  }
+  return async (request) => {
+    const url = new URL(request.url);
+    const path = url.pathname.split('/api/v1/').pop();
+    const q = url.searchParams;
+    const error = (status, message) => Response.json({ message }, { status });
+    if (request.method === 'GET' && path === 'capabilities')
+      return Response.json({
+        api_version: '1',
+        driver: 'Demo driver',
+        features: { workflows: true, jobs: true, workflow_retry: true, job_retry: true },
+      });
+    if (request.method === 'GET' && (path === 'overview' || path === 'executions')) {
+      const hours = Number(q.get('hours') ?? 24);
+      if (![1, 6, 24].includes(hours)) return error(400, 'Invalid window.');
+      const end = now(),
+        since = end - hours * hour;
+      const recent = rows.filter((r) => Date.parse(r.started_at) >= since);
+      if (path === 'overview') {
+        const counts = { completed: 0, running: 0, waiting: 0, failed: 0 };
+        const series = Array.from({ length: 24 }, (_, i) => ({
+          start: new Date(since + (i * hours * hour) / 24).toISOString(),
+          jobs: 0,
+          workflows: 0,
+        }));
+        for (const r of recent) {
+          counts[r.status]++;
+          series[
+            Math.min(23, Math.floor(((Date.parse(r.started_at) - since) * 24) / (hours * hour)))
+          ][r.kind]++;
+        }
+        return Response.json({ counts, series });
+      }
+      const match = recent.filter(
+        (r) =>
+          (!q.get('kind') || q.get('kind') === r.kind) &&
+          (!q.get('status') || q.get('status') === r.status) &&
+          [r.name, r.queue, r.id].some((s) =>
+            s.toLowerCase().includes((q.get('q') || '').toLowerCase()),
+          ),
+      );
+      const offset = Number(q.get('offset') || 0);
+      if (!Number.isSafeInteger(offset) || offset < 0) return error(400, 'Invalid offset.');
+      return Response.json({
+        total: match.length,
+        items: match.slice(offset, offset + 10).map(summary),
+      });
+    }
+    const [kind, id, action] = path.split('/');
+    const row = rows.find((r) => r.kind === kind && r.id === id);
+    if (!row) return error(404, 'Execution not found.');
+    if (!action && request.method === 'GET') return Response.json(detail(row));
+    if (action === 'retry' && request.method === 'POST') {
+      const payload = await request.json().catch(() => null);
+      const revision = payload?.revision;
+      if (!Number.isSafeInteger(revision)) return error(400, 'A revision is required.');
+      if (revision !== row.revision || row.status !== 'failed')
+        return error(409, 'Execution changed. Refresh before retrying.');
+      if (!row.retryable) return error(403, 'Retry is unavailable.');
+      Object.assign(row, {
+        status: 'running',
+        revision: row.revision + 1,
+        retryable: false,
+        duration_ms: null,
+      });
+      return Response.json(detail(row));
+    }
+    return error(405, 'Unsupported action.');
+  };
+}
