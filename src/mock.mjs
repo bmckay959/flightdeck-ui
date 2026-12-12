@@ -9,8 +9,8 @@ const definitions = [
     'Validate order',
     'Reserve inventory',
     'Authorize payment',
+    'Estimate shipping',
     'Dispatch order',
-    'Send confirmation',
   ],
   ['SendReceipt', 'jobs', 'mail'],
   [
@@ -19,6 +19,8 @@ const definitions = [
     'catalog',
     'Fetch supplier feed',
     'Match products',
+    'Check prices',
+    'Check quantities',
     'Update stock',
   ],
   ['GenerateInvoice', 'jobs', 'billing'],
@@ -39,16 +41,20 @@ const definitions = [
     'orders',
     'Allocate stock',
     'Request carrier label',
+    'Print packing slip',
+    'Arrange pickup',
     'Notify customer',
   ],
   ['DeliverWebhook', 'jobs', 'events'],
 ];
 const descriptions = {
+  'Check prices': 'Compare supplier prices with the catalog.',
+  'Check quantities': 'Check the available quantities at each warehouse.',
   'Validate order': 'Check the shipping address and verify that each item can be ordered.',
   'Reserve inventory': 'Hold the requested quantities until payment is authorized.',
   'Authorize payment': 'Ask the payment provider to approve the order total before dispatch.',
   'Dispatch order': 'Send the approved order to the warehouse for packing.',
-  'Send confirmation': 'Email the customer the order number and shipping details.',
+  'Estimate shipping': 'Calculate delivery windows for the validated address.',
   'Fetch supplier feed': 'Download the latest availability from the supplier.',
   'Match products': 'Match supplier SKUs to products in the catalog.',
   'Update stock': 'Save the new quantities for the matched products.',
@@ -58,6 +64,8 @@ const descriptions = {
   'Verify balance': 'Check the unpaid balance on the invoice.',
   'Collect funds': 'Request payment for the outstanding amount.',
   'Record payment': 'Apply the payment to the invoice.',
+  'Print packing slip': 'Prepare the itemized packing slip.',
+  'Arrange pickup': 'Book a pickup window with the warehouse.',
   'Allocate stock': 'Assign the order to a warehouse with stock.',
   'Request carrier label': 'Get a shipping label and tracking number from the carrier.',
   'Notify customer': 'Send the tracking link to the customer.',
@@ -89,7 +97,7 @@ export function createMock(now = Date.now) {
           'running',
           'completed',
           'failed',
-          'completed',
+          'running',
           'completed',
         ][i] ??
         (i < 40 && i % 4 === 0
@@ -118,35 +126,73 @@ export function createMock(now = Date.now) {
   function summary({ steps, ...item }) {
     return item;
   }
-  function detail(row) {
-    const steps = row.steps.length ? row.steps : [row.name];
-    const active =
-      row.status === 'completed'
-        ? steps.length
-        : Math.min(steps.length >= 5 ? 2 : 1, steps.length - 1);
-    return {
-      ...summary(row),
-      steps: steps.map((name, i) => {
-        const status = i < active ? 'completed' : i > active ? 'pending' : row.status;
-        const attempts = [];
-        if (status !== 'pending') {
-          const failed = status === 'failed' || (i === active && row.revision > 1);
-          if (failed)
-            for (let attempt = 1; attempt <= 3; attempt++)
-              attempts.push({
-                status: 'failed',
-                message:
-                  'Upstream request timed out. No response received from the ' +
-                  row.queue +
-                  ' service.',
-              });
-          if (status !== 'failed') attempts.push({ status, message: null });
-        }
-        return { name, description: descriptions[name], status, attempts };
-      }),
-    };
+  function attempt(status, message = null) {
+    return { status, message };
   }
-  return async (request) => {
+  for (const row of rows) {
+    const names = row.steps.length ? row.steps : [row.name];
+    const split = ['ProcessOrder', 'SyncInventory', 'FulfillShipment'].includes(row.name);
+    const plan = split ? [[], [0], [0], [0], [1, 2, 3]] : names.map((_, i) => (i ? [i - 1] : []));
+    const key = (i) => 'step-' + (i + 1);
+    const focus = Math.min(1, names.length - 1);
+    row.steps = names.map((name, i) => {
+      let status = i < focus ? 'completed' : i === focus ? row.status : 'pending';
+      if (split)
+        status = [
+          'completed',
+          'completed',
+          row.status,
+          row.status === 'running' ? 'running' : 'completed',
+          'pending',
+        ][i];
+      if (row.name === 'FulfillShipment' && row.status === 'running')
+        status = i === 0 ? 'running' : 'pending';
+      if (row.status === 'completed') status = 'completed';
+      const attempts =
+        status === 'pending'
+          ? []
+          : status === 'failed'
+            ? Array.from({ length: 3 }, () =>
+                attempt(
+                  'failed',
+                  'Upstream request timed out. No response received from the ' +
+                    row.queue +
+                    ' service.',
+                ),
+              )
+            : [attempt(status)];
+      return {
+        id: key(i),
+        depends_on: plan[i].map(key),
+        name,
+        description: descriptions[name],
+        status,
+        attempts,
+      };
+    });
+  }
+  // Advance one in-flight branch per click so a reviewer can inspect the barrier.
+  function advance(id, revision) {
+    const row = rows.find((r) => r.id === id && r.kind === 'workflows');
+    if (!row || row.status !== 'running' || row.revision !== revision) return;
+    const current = row.steps.find((s) => s.status === 'running');
+    if (!current) return;
+    current.status = 'completed';
+    current.attempts.at(-1).status = 'completed';
+    const done = new Set(row.steps.filter((s) => s.status === 'completed').map((s) => s.id));
+    for (const step of row.steps) {
+      if (step.status === 'pending' && step.depends_on.every((id) => done.has(id))) {
+        step.status = 'running';
+        step.attempts.push(attempt('running'));
+      }
+    }
+    row.revision++;
+    if (done.size === row.steps.length) {
+      row.status = 'completed';
+      row.duration_ms = now() - Date.parse(row.started_at);
+    }
+  }
+  async function requestHandler(request) {
     const url = new URL(request.url);
     const path = url.pathname.split('/api/v1/').pop();
     const q = url.searchParams;
@@ -196,7 +242,7 @@ export function createMock(now = Date.now) {
     const [kind, id, action] = path.split('/');
     const row = rows.find((r) => r.kind === kind && r.id === id);
     if (!row) return error(404, 'Execution not found.');
-    if (!action && request.method === 'GET') return Response.json(detail(row));
+    if (!action && request.method === 'GET') return Response.json(row);
     if (action === 'retry' && request.method === 'POST') {
       const payload = await request.json().catch(() => null);
       const revision = payload?.revision;
@@ -204,14 +250,19 @@ export function createMock(now = Date.now) {
       if (revision !== row.revision || row.status !== 'failed')
         return error(409, 'Execution changed. Refresh before retrying.');
       if (!row.retryable) return error(403, 'Retry is unavailable.');
+      for (const step of row.steps.filter((s) => s.status === 'failed')) {
+        step.status = 'running';
+        step.attempts.push(attempt('running'));
+      }
       Object.assign(row, {
         status: 'running',
         revision: row.revision + 1,
         retryable: false,
         duration_ms: null,
       });
-      return Response.json(detail(row));
+      return Response.json(row);
     }
     return error(405, 'Unsupported action.');
-  };
+  }
+  return Object.assign(requestHandler, { advance });
 }

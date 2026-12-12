@@ -22,6 +22,8 @@ export type Run = {
 };
 export type Detail = Run & {
   steps: {
+    id?: string;
+    depends_on?: string[];
     name: string;
     description?: string;
     status: Status | 'pending';
@@ -32,6 +34,11 @@ export type Results = { items: Run[]; total: number };
 
 const demo = import.meta.env.DEV || import.meta.env.MODE === 'demo';
 const mock = demo ? import('./mock.mjs').then((m) => m.createMock()) : undefined;
+// Demo control only. Never send a simulation command to a host driver.
+export const advanceDemo = mock
+  ? async (id: string, revision: number) => (await mock).advance(id, revision)
+  : undefined;
+
 export async function api<T>(path: string, revision?: number): Promise<T> {
   const url = new URL('./api/v1/' + path, mock ? 'https://demo.invalid/' : document.baseURI);
   const request = new Request(

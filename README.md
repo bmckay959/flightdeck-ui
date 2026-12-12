@@ -26,3 +26,9 @@ The [OpenAPI draft](openapi.json) defines the shared HTTP surface. Drivers shoul
 ## Verify changes
 
 Run `npm test` for mock and contract checks, then `npm run build`. In the demo, check that time ranges update the charts and list, searches reset pagination, and cancelling a retry keeps the original attempts. Verify both themes on narrow and wide screens.
+
+## Parallel steps
+
+Choose **Workflows → FulfillShipment** and click **Advance demo**. The first step releases three independent steps. Each click then completes one branch. The join stays pending until all three succeed. **ProcessOrder** opens partway through a split. **SyncInventory** shows a failed branch with retry history.
+
+Use **Graph** to inspect dependencies and **Timeline** for execution order. The two views share the selected step. An operator can follow prerequisite links in either direction. Graphs require a unique step ID and explicit `depends_on` list for each step, including an empty list for roots. Missing or invalid graphs fall back to Timeline. The simulation control is only available with the mock driver.

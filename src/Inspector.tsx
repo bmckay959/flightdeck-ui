@@ -1,7 +1,7 @@
 import { WorkflowRun } from './WorkflowRun';
 import { useState, useLayoutEffect, useRef } from 'react';
 import { RefreshCw, X, RotateCcw } from 'lucide-react';
-import { api, type Run, type Detail, type Capabilities } from './api';
+import { api, advanceDemo, type Run, type Detail, type Capabilities } from './api';
 import { title, formatDuration, Badge, statuses } from './execution';
 import { useLoad } from './useLoad';
 export function Inspector({
@@ -70,6 +70,24 @@ export function Inspector({
               <RefreshCw />
               Refresh
             </button>{' '}
+            {advanceDemo && data?.kind === 'workflows' && data.status === 'running' && (
+              <button
+                className="primary"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await advanceDemo?.(data.id, data.revision);
+                    setNotice('');
+                    refresh();
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Advance demo
+              </button>
+            )}
             {data?.retryable &&
               data.status === 'failed' &&
               cap.features[run.kind === 'jobs' ? 'job_retry' : 'workflow_retry'] && (
@@ -125,7 +143,7 @@ export function Inspector({
           {state?.error ? (
             <p role="alert">{state.error}</p>
           ) : data ? (
-            <WorkflowRun key={data.revision} data={data} />
+            <WorkflowRun key={run.id} data={data} />
           ) : (
             <p className="empty">Loading workflow…</p>
           )}

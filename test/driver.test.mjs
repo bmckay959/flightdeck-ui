@@ -125,8 +125,8 @@ test('workflow steps distinguish recorded work from upcoming plans', async () =>
   const { steps } = await (await get('workflows/' + items[0].id)).json();
   assert.deepEqual(
     steps.map((s) => s.status),
-    ['completed', 'completed', 'running', 'pending', 'pending'],
+    ['completed', 'completed', 'running', 'running', 'pending'],
   );
-  assert.ok(steps.slice(3).every((s) => s.description && s.attempts.length === 0));
-  assert.ok(steps.slice(0, 3).every((s) => s.attempts.length > 0));
+  assert.ok(steps.slice(4).every((s) => s.description && s.attempts.length === 0));
+  assert.ok(steps.slice(0, 4).every((s) => s.attempts.length > 0));
 });

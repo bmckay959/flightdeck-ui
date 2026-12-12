@@ -517,8 +517,23 @@
           "description": {
             "type": "string",
             "description": "Optional operator-facing explanation of what this step does."
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Opaque step ID, unique within the run and stable across retries."
+          },
+          "depends_on": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uniqueItems": true,
+            "description": "IDs of all direct prerequisites. Empty for a root step. A join can start only after every prerequisite succeeds."
           }
-        }
+        },
+        "description": "For graph support supply id and depends_on on every step. Dependencies must be acyclic and refer to steps in this response. Omit both fields when topology is unavailable."
       },
       "Detail": {
         "allOf": [
@@ -536,7 +551,7 @@
                 "items": {
                   "$ref": "#/components/schemas/Step"
                 },
-                "description": "Known steps in execution order. Include future steps only when declared by the driver, with pending status and zero attempts. Model a standalone job as one step."
+                "description": "Timeline order, with concurrent starts in stable order. Include known future steps as pending with no attempts. Model a standalone job as one step."
               }
             }
           }
