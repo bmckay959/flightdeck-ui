@@ -48,6 +48,9 @@ const definitions = [
   ['DeliverWebhook', 'jobs', 'events'],
 ];
 const descriptions = {
+  'Screen reader checks':
+    'Verify navigation and announcements with a screen reader after automated accessibility checks pass.',
+  'Contract tests': 'Check API responses against the published contract before packaging the API.',
   'Accessibility checks':
     'Check keyboard navigation, labels and color contrast before packaging the web build.',
   'Check prices': 'Compare supplier prices with the catalog.',
@@ -134,10 +137,12 @@ export function createMock(now = Date.now) {
     ['Browser checks', ['Build web'], 'running'],
     ['Visual checks', ['Build web'], 'completed'],
     ['Accessibility checks', ['Build web'], 'running'],
+    ['Screen reader checks', ['Accessibility checks'], 'pending'],
     ['Unit tests', ['Build API'], 'running'],
     ['Integration tests', ['Build API'], 'running'],
-    ['Package web', ['Browser checks', 'Visual checks', 'Accessibility checks'], 'pending'],
-    ['Package API', ['Unit tests', 'Integration tests'], 'pending'],
+    ['Contract tests', ['Build API'], 'running'],
+    ['Package web', ['Browser checks', 'Visual checks', 'Screen reader checks'], 'pending'],
+    ['Package API', ['Unit tests', 'Integration tests', 'Contract tests'], 'pending'],
     ['Deploy release', ['Review licenses', 'Package web', 'Package API'], 'pending'],
     ['Notify team', ['Deploy release'], 'pending'],
   ];

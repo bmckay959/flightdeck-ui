@@ -86,9 +86,20 @@ export function WorkflowRun({
             <ol ref={rail} aria-label="Workflow steps">
               {timelineGroups(graph, steps.length).map((group) => {
                 const parallel = group.length > 1;
+                const parent = graph?.parents[group[0]];
+                // Show the next single-child step as a continuation of the last branch.
+                const nested =
+                  !parallel &&
+                  parent?.length === 1 &&
+                  parent[0] === group[0] - 1 &&
+                  graph?.children[parent[0]].length === 1 &&
+                  graph.parents[parent[0]].some((i) => graph.children[i].length > 1);
                 const finished = group.filter((i) => steps[i].status === 'completed').length;
                 return (
-                  <li key={group[0]} className={parallel ? 'branch-block' : 'single-block'}>
+                  <li
+                    key={group[0]}
+                    className={parallel ? 'branch-block' : nested ? 'nested-step' : 'single-block'}
+                  >
                     {parallel && (
                       <div className="branch-title">
                         <GitFork />{' '}

@@ -81,11 +81,19 @@ export function WorkflowGraph({
                   sy = start.y + height / 2;
                 const ex = end.x,
                   ey = end.y + height / 2;
-                // Route dependencies spanning intermediate levels above those nodes.
-                const path =
-                  end.x - start.x > column
-                    ? `M${sx} ${sy} h18 V12 H${ex - 18} V${ey} H${ex - 5}`
-                    : `M${sx} ${sy} C${sx + 32} ${sy} ${ex - 32} ${ey} ${ex - 5} ${ey}`;
+                // Keep a branch in its own lane when a sibling takes an extra step.
+                // Detour around the graph only if an intermediate node blocks it.
+                const long = end.x - start.x > column;
+                const blocked =
+                  long &&
+                  positions.some(
+                    (p) => p.x > start.x && p.x < end.x && sy >= p.y - 8 && sy <= p.y + height + 8,
+                  );
+                const lane = sy > canvasHeight / 2 ? canvasHeight - 8 : 12;
+                const bend = ex - column + width;
+                const path = blocked
+                  ? `M${sx} ${sy} h18 V${lane} H${ex - 18} V${ey} H${ex - 5}`
+                  : `M${sx} ${sy} H${bend} C${bend + 32} ${sy} ${ex - 32} ${ey} ${ex - 5} ${ey}`;
                 const done = steps[from].status === 'completed';
                 return (
                   <g key={from + '-' + to} className={steps[from].status}>

@@ -20,32 +20,45 @@ test('timeline indents nested forks under the actual parent and rejoins them ind
   const path = 'workflows/wf_release';
   let row = await get(path);
   const graph = dependencies(row.steps);
-  assert.deepEqual(timelineGroups(graph, row.steps.length), [
-    [0],
-    [1, 2, 3],
-    [4, 5, 6],
-    [7, 8],
-    [9],
-    [10],
-    [11],
-    [12],
+  const names = (ids) => ids.map((i) => row.steps[i].name);
+  const index = (name) => row.steps.findIndex((step) => step.name === name);
+  const status = (name) => row.steps[index(name)].status;
+  const groups = timelineGroups(graph, row.steps.length)
+    .filter((g) => g.length > 1)
+    .map(names);
+  assert.deepEqual(groups, [
+    ['Build web', 'Build API', 'Review licenses'],
+    ['Browser checks', 'Visual checks', 'Accessibility checks'],
+    ['Unit tests', 'Integration tests', 'Contract tests'],
   ]);
-  assert.deepEqual(graph.parents[11], [3, 9, 10]);
-  assert.deepEqual(graph.parents[9], [4, 5, 6]);
-  assert.equal(row.steps[6].name, 'Accessibility checks');
-  advance(row.id, row.revision);
-  row = await get(path);
-  assert.equal(row.steps[6].status, 'running');
-  assert.equal(row.steps[9].status, 'pending');
-  advance(row.id, row.revision);
-  row = await get(path);
-  assert.equal(row.steps[9].status, 'running');
-  assert.equal(row.steps[11].status, 'pending');
-  assert.equal(row.steps[10].status, 'pending');
-  for (let n = 0; n < 10 && row.status === 'running'; n++) {
+  const requires = (name) => names(graph.parents[index(name)]);
+  assert.deepEqual(requires('Screen reader checks'), ['Accessibility checks']);
+  assert.deepEqual(requires('Package web'), [
+    'Browser checks',
+    'Visual checks',
+    'Screen reader checks',
+  ]);
+  assert.deepEqual(requires('Package API'), groups[2]);
+  assert.deepEqual(requires('Deploy release'), ['Review licenses', 'Package web', 'Package API']);
+  const next = async () => {
     advance(row.id, row.revision);
     row = await get(path);
-  }
+  };
+  assert.equal(status('Contract tests'), 'running');
+  await next(); // Browser checks
+  assert.equal(status('Screen reader checks'), 'pending');
+  await next(); // Accessibility checks
+  assert.equal(status('Screen reader checks'), 'running');
+  assert.equal(status('Package web'), 'pending');
+  await next(); // Screen reader checks
+  assert.equal(status('Package web'), 'running');
+  await next(); // Unit tests
+  await next(); // Integration tests
+  assert.equal(status('Package API'), 'pending');
+  await next(); // Contract tests
+  assert.equal(status('Package API'), 'running');
+  assert.equal(status('Deploy release'), 'pending');
+  for (let n = 0; n < row.steps.length && row.status === 'running'; n++) await next();
   assert.equal(row.status, 'completed');
 });
 test('targeted retry preserves siblings, failure evidence and the join barrier', async () => {

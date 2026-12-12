@@ -1399,3 +1399,23 @@ tr[aria-selected='true'] td:first-child {
     flex: auto;
   }
 }
+
+@media (min-width: 791px) {
+  .nested-step {
+    padding-left: 64px;
+  }
+  .nested-step button {
+    padding: 8px;
+    gap: 8px;
+  }
+  .nested-step button::before {
+    content: '';
+    position: absolute;
+    left: -18px;
+    bottom: 50%;
+    width: 16px;
+    height: calc(50% + 12px);
+    border-left: 1px solid var(--dune);
+    border-bottom: 1px solid var(--dune);
+  }
+}

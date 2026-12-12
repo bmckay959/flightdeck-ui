@@ -33,7 +33,7 @@ Choose **Workflows → FulfillShipment** and click **Advance demo**. The first s
 
 Use **Graph** to inspect dependencies and **Timeline** for execution order. The two views share the selected step. An operator can follow prerequisite links in either direction. Graphs require a unique step ID and explicit `depends_on` list for each step, including an empty list for roots. Missing or invalid graphs fall back to Timeline. The simulation control is only available with the mock driver.
 
-**PublishRelease** has nested branches. Web and API checks separately rejoin before deployment can start. Use **Fit graph** to see the whole workflow. In Timeline, sibling steps share an indented group with a completed count.
+**PublishRelease** has nested branches. Screen reader checks follow Accessibility checks before web packaging. Unit, integration and contract tests run in parallel before API packaging. Both packages and the license review must finish before deployment. Use **Fit graph** to see the whole workflow. In Timeline, sibling steps share an indented group with a completed count.
 
 ## Recovery and job batches
 
