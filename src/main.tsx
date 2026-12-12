@@ -15,6 +15,7 @@ import {
   Sun,
   Moon,
   Clock3,
+  ChevronDown,
   ChevronRight,
   ChevronLeft,
   Search,
@@ -146,6 +147,7 @@ function App() {
                   </option>
                 ))}
               </select>
+              <ChevronDown aria-hidden="true" />
             </label>
             <button title="Refresh data" aria-label="Refresh data" onClick={refresh}>
               <RefreshCw />
