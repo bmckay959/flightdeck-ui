@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Flightdeck driver API",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "paths": {
     "/api/v1/capabilities": {
@@ -276,6 +276,252 @@
           }
         }
       }
+    },
+    "/api/v1/workflows/{id}/steps/{step}/retry": {
+      "post": {
+        "operationId": "retryStep",
+        "summary": "Retry the identified failed step only. Check step permission and run revision atomically. Preserve completed branches and keep joins blocked until their dependencies succeed.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid parameters"
+          },
+          "401": {
+            "description": "Sign-in required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "404": {
+            "description": "Unknown execution"
+          },
+          "409": {
+            "description": "Execution state or revision changed"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "revision"
+                ],
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/batches": {
+      "get": {
+        "operationId": "listBatches",
+        "summary": "List visible batches in the window, newest first.",
+        "parameters": [
+          {
+            "name": "hours",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "enum": [
+                1,
+                6,
+                24
+              ],
+              "default": 24
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Batches"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid parameters"
+          },
+          "401": {
+            "description": "Sign-in required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "404": {
+            "description": "Unknown execution"
+          }
+        }
+      }
+    },
+    "/api/v1/batches/{id}": {
+      "get": {
+        "operationId": "getBatch",
+        "summary": "Inspect a batch and a filtered page of jobs.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid parameters"
+          },
+          "401": {
+            "description": "Sign-in required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "404": {
+            "description": "Unknown execution"
+          }
+        }
+      }
+    },
+    "/api/v1/batches/{id}/retry": {
+      "post": {
+        "operationId": "retryBatch",
+        "summary": "Check the batch revision and permissions atomically, then requeue all failed members exactly once. Preserve completed and active jobs.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Batch"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid parameters"
+          },
+          "401": {
+            "description": "Sign-in required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "404": {
+            "description": "Unknown execution"
+          },
+          "409": {
+            "description": "Execution state or revision changed"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "revision"
+                ],
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -317,6 +563,18 @@
               },
               "job_retry": {
                 "type": "boolean"
+              },
+              "step_retry": {
+                "type": "boolean",
+                "default": false
+              },
+              "batches": {
+                "type": "boolean",
+                "default": false
+              },
+              "batch_retry": {
+                "type": "boolean",
+                "default": false
               }
             }
           }
@@ -447,6 +705,10 @@
           "retryable": {
             "type": "boolean",
             "description": "The current user may retry this particular failed execution."
+          },
+          "batch_id": {
+            "type": "string",
+            "description": "Linked batch available to the operator."
           }
         }
       },
@@ -517,8 +779,32 @@
           "description": {
             "type": "string",
             "description": "Optional operator-facing explanation of what this step does."
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Opaque step ID, unique within the run and stable across retries."
+          },
+          "depends_on": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uniqueItems": true,
+            "description": "IDs of all direct prerequisites. Empty for a root step. A join can start only after every prerequisite succeeds."
+          },
+          "batch_id": {
+            "type": "string",
+            "description": "Linked batch available to the operator."
+          },
+          "retryable": {
+            "type": "boolean",
+            "default": false,
+            "description": "This failed step can be retried independently at this run revision."
           }
-        }
+        },
+        "description": "For graph support supply id and depends_on on every step. Dependencies must be acyclic and refer to steps in this response. Omit both fields when topology is unavailable."
       },
       "Detail": {
         "allOf": [
@@ -536,7 +822,113 @@
                 "items": {
                   "$ref": "#/components/schemas/Step"
                 },
-                "description": "Known steps in execution order. Include future steps only when declared by the driver, with pending status and zero attempts. Model a standalone job as one step."
+                "description": "Timeline order, with concurrent starts in stable order. Include known future steps as pending with no attempts. Model a standalone job as one step."
+              }
+            }
+          }
+        ]
+      },
+      "Batch": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "started_at",
+          "status",
+          "counts",
+          "total",
+          "revision",
+          "retryable"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "counts": {
+            "type": "object",
+            "required": [
+              "running",
+              "waiting",
+              "failed",
+              "completed"
+            ],
+            "properties": {
+              "running": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "waiting": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "completed": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "retryable": {
+            "type": "boolean",
+            "description": "All failed jobs in this batch can be retried together."
+          }
+        },
+        "description": "Counts cover all members regardless of filter or pagination. Update revision whenever membership or a member state changes."
+      },
+      "Batches": {
+        "type": "object",
+        "required": [
+          "total",
+          "items"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "$ref": "#/components/schemas/Batch"
+            }
+          }
+        }
+      },
+      "BatchDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Batch"
+          },
+          {
+            "type": "object",
+            "required": [
+              "jobs"
+            ],
+            "properties": {
+              "jobs": {
+                "$ref": "#/components/schemas/Results"
               }
             }
           }

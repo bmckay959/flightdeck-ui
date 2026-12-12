@@ -1,19 +1,22 @@
-import { Landscape } from './Landscape';
+import { Batches } from './Batches';
 import { time, title, formatDuration, Badge, statuses } from './execution';
 import { Chart } from './Charts';
 import { Inspector } from './Inspector';
 import { useLoad } from './useLoad';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { startPolling } from './polling.mjs';
 import { createRoot } from 'react-dom/client';
 import {
   LayoutDashboard,
   Workflow,
   Layers3,
+  Boxes,
   CircleAlert,
   RefreshCw,
   Sun,
   Moon,
   Clock3,
+  ChevronDown,
   ChevronRight,
   ChevronLeft,
   Search,
@@ -27,12 +30,21 @@ const pages = {
   overview: LayoutDashboard,
   workflows: Workflow,
   jobs: Layers3,
+  batches: Boxes,
   failures: CircleAlert,
 };
 type Page = keyof typeof pages;
 function App() {
   const [page, setPage] = useState<Page>('overview');
-  const [tick, setTick] = useState(0);
+  const [tick, setTick] = useState({ manual: 0, poll: 0 });
+  const [seconds, setSeconds] = useState(0);
+  useEffect(
+    () =>
+      startPolling(seconds, () => {
+        setTick((t) => ({ ...t, poll: t.poll + 1 }));
+      }),
+    [seconds],
+  );
   const [hours, setHours] = useState(24);
   const [query, search] = useState('');
   const [status, filter] = useState('');
@@ -46,7 +58,7 @@ function App() {
       return false;
     }
   });
-  const refresh = () => setTick((t) => t + 1);
+  const refresh = () => setTick((t) => ({ ...t, manual: t.manual + 1 }));
   function go(p: Page, s = '') {
     select(undefined);
     setPage(p);
@@ -58,14 +70,19 @@ function App() {
   const info = useLoad<Capabilities>('capabilities', tick);
   const cap = info?.value;
   const overview = page === 'overview';
+  const batchPage = page === 'batches';
   const ready = cap?.api_version === '1' && (cap.features.jobs || cap.features.workflows);
-  const allowedPage = page === 'jobs' || page === 'workflows' ? cap?.features[page] : true;
+  const allowedPage =
+    page === 'jobs' || page === 'workflows' || batchPage ? cap?.features[page] : true;
   const aggregate = useLoad<Overview>(ready ? 'overview?hours=' + hours : '', tick);
   const params = new URLSearchParams({ hours: String(hours), offset: String(offset) });
   if (page === 'jobs' || page === 'workflows') params.set('kind', page);
   if (status || page === 'failures') params.set('status', page === 'failures' ? 'failed' : status);
   if (query) params.set('q', query);
-  const list = useLoad<Results>(ready && allowedPage ? 'executions?' + params : '', tick);
+  const list = useLoad<Results>(
+    ready && allowedPage && !batchPage ? 'executions?' + params : '',
+    tick,
+  );
   const stats = aggregate?.value;
   const result = list?.value;
   const error = info?.error || aggregate?.error || list?.error;
@@ -85,7 +102,8 @@ function App() {
         <div className="eyebrow">Workspace</div>
         <nav>
           {(Object.keys(pages) as Page[]).map((key) => {
-            if ((key === 'jobs' || key === 'workflows') && !cap?.features[key]) return null;
+            if ((key === 'jobs' || key === 'workflows' || key === 'batches') && !cap?.features[key])
+              return null;
             const Icon = pages[key];
             return (
               <button
@@ -111,55 +129,75 @@ function App() {
         </div>
       </aside>
       <main>
-        <div className="hero">
-          <Landscape />
-          <div className="hero-inner">
-            <div className="title">
-              <button className="mobile" aria-label="Open navigation" onClick={() => toggle(true)}>
-                <Menu />
-              </button>
-              <h1>{title(page)}</h1>
-            </div>
-            <div className="tools">
-              <label className="period">
-                <Clock3 />
-                <select
-                  aria-label="Time range"
-                  value={hours}
-                  onChange={(e) => {
-                    select(undefined);
-                    setHours(Number(e.target.value));
-                    move(0);
-                  }}
-                >
-                  {[1, 6, 24].map((h) => (
-                    <option key={h} value={h}>
-                      Last {h} hour{h > 1 ? 's' : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button title="Refresh data" aria-label="Refresh data" onClick={refresh}>
-                <RefreshCw />
-              </button>
-              <button
-                title="Toggle theme"
-                aria-label="Toggle theme"
-                onClick={() => {
-                  theme(!dark);
-                  try {
-                    localStorage.setItem('theme', dark ? 'light' : 'dark');
-                  } catch {
-                    /* File previews can disable storage. */
-                  }
+        <header className="page-header">
+          <div className="title">
+            <button className="mobile" aria-label="Open navigation" onClick={() => toggle(true)}>
+              <Menu />
+            </button>
+            <h1>{title(page)}</h1>
+          </div>
+          <div className="tools">
+            {cap?.driver === 'Demo driver' && <small>Demo data</small>}
+            <label className="period">
+              <Clock3 />
+              <span aria-hidden="true">{hours}h</span>
+              <select
+                aria-label="Time range"
+                value={hours}
+                onChange={(e) => {
+                  select(undefined);
+                  setHours(Number(e.target.value));
+                  move(0);
                 }}
               >
-                {dark ? <Sun /> : <Moon />}
+                {[1, 6, 24].map((h) => (
+                  <option key={h} value={h}>
+                    Last {h} hour{h > 1 ? 's' : ''}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown aria-hidden="true" />
+            </label>
+            <div className="refresh-control">
+              <button title="Refresh now" aria-label="Refresh data" onClick={refresh}>
+                <RefreshCw />
               </button>
-              {cap?.driver === 'Demo driver' && <small>Demo data</small>}
+              <label title="Auto-refresh interval">
+                <select
+                  aria-label="Auto-refresh interval"
+                  value={seconds}
+                  onChange={(e) => setSeconds(Number(e.target.value))}
+                >
+                  <option value={0}>Manual only</option>
+                  <option value={3}>Every 3 seconds</option>
+                  <option value={15}>Every 15 seconds</option>
+                  <option value={60}>Every minute</option>
+                  <option value={300}>Every 5 minutes</option>
+                </select>
+                {seconds > 0 && (
+                  <span aria-hidden="true">
+                    {seconds < 60 ? seconds + 's' : seconds / 60 + 'm'}
+                  </span>
+                )}
+                <ChevronDown aria-hidden="true" />
+              </label>
             </div>
+            <button
+              title="Toggle theme"
+              aria-label="Toggle theme"
+              onClick={() => {
+                theme(!dark);
+                try {
+                  localStorage.setItem('theme', dark ? 'light' : 'dark');
+                } catch {
+                  /* File previews can disable storage. */
+                }
+              }}
+            >
+              {dark ? <Sun /> : <Moon />}
+            </button>
           </div>
-        </div>
+        </header>
         <div className="content">
           {error ? (
             <p role="alert">
@@ -173,6 +211,8 @@ function App() {
                 ? 'This driver has no enabled resources.'
                 : 'Unsupported API version.'}
             </p>
+          ) : batchPage && cap.features.batches ? (
+            <Batches key={hours} hours={hours} tick={tick} cap={cap} refresh={refresh} />
           ) : !allowedPage ? (
             <p>
               This view is unavailable.{' '}

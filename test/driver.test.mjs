@@ -20,7 +20,7 @@ test('advertised driver capabilities cover both resources and retry actions', as
   assert.equal(caps.api_version, '1');
   assert.deepEqual(
     Object.keys(caps.features).sort(),
-    [...spec.components.schemas.Capabilities.properties.features.required].sort(),
+    Object.keys(spec.components.schemas.Capabilities.properties.features.properties).sort(),
   );
   for (const key in caps.features) assert.equal(caps.features[key], true);
 });
@@ -85,7 +85,6 @@ test('invalid offsets and missing retry revisions are rejected', async () => {
 });
 
 test('mock responses satisfy the OpenAPI shapes', async () => {
-  const get = client();
   function check(value, schema) {
     if (schema.$ref) return check(value, spec.components.schemas[schema.$ref.split('/').pop()]);
     if (schema.allOf) return schema.allOf.forEach((child) => check(value, child));
@@ -102,15 +101,22 @@ test('mock responses satisfy the OpenAPI shapes', async () => {
       return assert.ok(Number.isInteger(value) && value >= schema.minimum);
     assert.equal(typeof value, schema.type);
     if (schema.type === 'object')
-      for (const field of schema.required) check(value[field], schema.properties[field]);
+      for (const field of Object.keys(schema.properties)) {
+        if (schema.required.includes(field) || field in value)
+          check(value[field], schema.properties[field]);
+      }
   }
-  const { items } = await (await get('executions?status=failed')).json();
   for (const [path, methods] of Object.entries(spec.paths)) {
+    const request = client();
+    const { items } = await (await request('executions?kind=workflows&status=failed')).json();
+    const row = await (await request('workflows/' + items[0].id)).json();
+    const id = path.includes('/batches') ? 'batch-1' : row.id;
     const target = path
       .replace('/api/v1/', '')
-      .replace('{kind}', items[0].kind)
-      .replace('{id}', items[0].id);
-    const response = await get(target, methods.post ? items[0].revision : undefined);
+      .replace('{kind}', 'workflows')
+      .replace('{id}', id)
+      .replace('{step}', row.steps.find((s) => s.status === 'failed').id);
+    const response = await request(target, methods.post ? 1 : undefined);
     assert.equal(response.status, 200);
     check(
       await response.json(),
@@ -125,8 +131,8 @@ test('workflow steps distinguish recorded work from upcoming plans', async () =>
   const { steps } = await (await get('workflows/' + items[0].id)).json();
   assert.deepEqual(
     steps.map((s) => s.status),
-    ['completed', 'completed', 'running', 'pending', 'pending'],
+    ['completed', 'completed', 'running', 'running', 'pending'],
   );
-  assert.ok(steps.slice(3).every((s) => s.description && s.attempts.length === 0));
-  assert.ok(steps.slice(0, 3).every((s) => s.attempts.length > 0));
+  assert.ok(steps.slice(4).every((s) => s.description && s.attempts.length === 0));
+  assert.ok(steps.slice(0, 4).every((s) => s.attempts.length > 0));
 });
