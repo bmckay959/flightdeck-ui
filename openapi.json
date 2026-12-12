@@ -1,0 +1,89 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Flightdeck driver API",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/v1/capabilities": {
+      "get": {
+        "operationId": "getCapabilities",
+        "summary": "Discover supported features for the current operator",
+        "responses": {
+          "200": {
+            "description": "Available dashboard features",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Capabilities"
+                },
+                "example": {
+                  "api_version": "1",
+                  "driver": "laravel-rust",
+                  "features": {
+                    "workflows": false,
+                    "jobs": false,
+                    "workflow_retry": false,
+                    "job_retry": false
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in required"
+          },
+          "403": {
+            "description": "Dashboard access denied"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Capabilities": {
+        "type": "object",
+        "required": [
+          "api_version",
+          "driver",
+          "features"
+        ],
+        "properties": {
+          "api_version": {
+            "type": "string",
+            "enum": [
+              "1"
+            ]
+          },
+          "driver": {
+            "type": "string"
+          },
+          "features": {
+            "type": "object",
+            "required": [
+              "workflows",
+              "jobs",
+              "workflow_retry",
+              "job_retry"
+            ],
+            "properties": {
+              "workflows": {
+                "type": "boolean"
+              },
+              "jobs": {
+                "type": "boolean"
+              },
+              "workflow_retry": {
+                "type": "boolean"
+              },
+              "job_retry": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
