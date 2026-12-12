@@ -13,6 +13,8 @@ npm run dev
 
 Open the local URL printed by Vite. Development uses generated data in the current tab. Try **Failures**, open an execution, and choose **Retry**. Confirming moves the execution to running and preserves previous attempts. The mock does not execute work or simulate completion. Refreshing the browser resets its data.
 
+Use the refresh icon to reload immediately. The arrow beside it switches from **Manual only** to polling every 3 seconds, 15 seconds, 1 minute or 5 minutes. Polling includes open drawers, pauses in hidden tabs and refreshes when you return. Reloading the page restores manual mode. Polling reads demo data without advancing jobs.
+
 Open **Workflows** and select any run to open a wide detail drawer. Close it with Escape to return to the same position in the filtered list. The timeline selects the active step, or the last step of a completed run. Select a previous step for attempt history or a planned step to see what it will do. The dashboard can only show future steps that a driver knows about.
 
 For a standalone preview, run `npm run demo` and open `Flightdeck.html` directly in a browser. Regenerate that file after editing. It contains the mock driver and needs no server.

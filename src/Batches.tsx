@@ -1,11 +1,11 @@
 import { useState, useRef, useLayoutEffect } from 'react';
 import { ChevronRight, X, RefreshCw } from 'lucide-react';
 import { type Batch, type Capabilities, type Results, type Run, api, advanceDemo } from './api';
-import { useLoad } from './useLoad';
+import { useLoad, type Tick } from './useLoad';
 import { Badge, time, title } from './execution';
 import { Inspector } from './Inspector';
 
-type Props = { tick: number; refresh: () => void; cap: Capabilities };
+type Props = { tick: Tick; refresh: () => void; cap: Capabilities };
 function Progress({ batch: b }: { batch: Batch }) {
   return (
     <div className="batch-progress">

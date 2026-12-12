@@ -4,7 +4,7 @@ import { useState, useLayoutEffect, useRef } from 'react';
 import { RefreshCw, X, RotateCcw } from 'lucide-react';
 import { api, advanceDemo, type Run, type Detail, type Capabilities } from './api';
 import { title, formatDuration, Badge, statuses } from './execution';
-import { useLoad } from './useLoad';
+import { useLoad, type Tick } from './useLoad';
 export function Inspector({
   run,
   close,
@@ -15,7 +15,7 @@ export function Inspector({
   run: Run;
   close: () => void;
   cap: Capabilities;
-  tick: number;
+  tick: Tick;
   refresh: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);

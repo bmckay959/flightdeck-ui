@@ -3,7 +3,8 @@ import { time, title, formatDuration, Badge, statuses } from './execution';
 import { Chart } from './Charts';
 import { Inspector } from './Inspector';
 import { useLoad } from './useLoad';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { startPolling } from './polling.mjs';
 import { createRoot } from 'react-dom/client';
 import {
   LayoutDashboard,
@@ -35,7 +36,15 @@ const pages = {
 type Page = keyof typeof pages;
 function App() {
   const [page, setPage] = useState<Page>('overview');
-  const [tick, setTick] = useState(0);
+  const [tick, setTick] = useState({ manual: 0, poll: 0 });
+  const [seconds, setSeconds] = useState(0);
+  useEffect(
+    () =>
+      startPolling(seconds, () => {
+        setTick((t) => ({ ...t, poll: t.poll + 1 }));
+      }),
+    [seconds],
+  );
   const [hours, setHours] = useState(24);
   const [query, search] = useState('');
   const [status, filter] = useState('');
@@ -49,7 +58,7 @@ function App() {
       return false;
     }
   });
-  const refresh = () => setTick((t) => t + 1);
+  const refresh = () => setTick((t) => ({ ...t, manual: t.manual + 1 }));
   function go(p: Page, s = '') {
     select(undefined);
     setPage(p);
@@ -149,9 +158,30 @@ function App() {
               </select>
               <ChevronDown aria-hidden="true" />
             </label>
-            <button title="Refresh data" aria-label="Refresh data" onClick={refresh}>
-              <RefreshCw />
-            </button>
+            <div className="refresh-control">
+              <button title="Refresh now" aria-label="Refresh data" onClick={refresh}>
+                <RefreshCw />
+              </button>
+              <label title="Auto-refresh interval">
+                <select
+                  aria-label="Auto-refresh interval"
+                  value={seconds}
+                  onChange={(e) => setSeconds(Number(e.target.value))}
+                >
+                  <option value={0}>Manual only</option>
+                  <option value={3}>Every 3 seconds</option>
+                  <option value={15}>Every 15 seconds</option>
+                  <option value={60}>Every minute</option>
+                  <option value={300}>Every 5 minutes</option>
+                </select>
+                {seconds > 0 && (
+                  <span aria-hidden="true">
+                    {seconds < 60 ? seconds + 's' : seconds / 60 + 'm'}
+                  </span>
+                )}
+                <ChevronDown aria-hidden="true" />
+              </label>
+            </div>
             <button
               title="Toggle theme"
               aria-label="Toggle theme"

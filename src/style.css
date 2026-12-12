@@ -252,6 +252,42 @@ label svg {
   color: var(--muted);
   pointer-events: none;
 }
+.refresh-control {
+  display: flex;
+}
+.refresh-control button {
+  border-radius: 20px 0 0 20px;
+}
+.refresh-control label {
+  position: relative;
+  gap: 3px;
+  padding: 0 9px 0 6px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-left: 0;
+  border-radius: 0 20px 20px 0;
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+.refresh-control label:hover {
+  background: var(--bg);
+}
+.refresh-control label:focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.refresh-control label svg {
+  position: static;
+}
+.refresh-control select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  opacity: 0;
+}
 .period select {
   appearance: none;
   padding-right: 37px;
@@ -735,12 +771,12 @@ p button {
     height: 34px;
   }
 }
-@media (max-width: 600px) {
+@media (max-width: 670px) {
   .tools small {
     display: none;
   }
 }
-@media (max-width: 490px) {
+@media (max-width: 550px) {
   .period svg {
     display: none;
   }
@@ -771,6 +807,14 @@ p button {
     font-size: clamp(23px, 7vw, 32px);
     letter-spacing: -1px;
   }
+  .page-header {
+    flex-wrap: wrap;
+  }
+  .tools {
+    margin-left: auto;
+  }
+}
+@media (max-width: 490px) {
   .filters input {
     font-size: 12px;
   }
