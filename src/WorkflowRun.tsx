@@ -1,5 +1,5 @@
 import { WorkflowGraph } from './WorkflowGraph';
-import { dependencies, timelineGroups } from './dependencies.mjs';
+import { dependencies, timelineGroups, branchDepths, completedBranches } from './dependencies.mjs';
 import { useState, useRef, useEffect } from 'react';
 import { ArrowRight, Check, GitFork, ListOrdered, RotateCcw, GitMerge } from 'lucide-react';
 import { Badge, statuses } from './execution';
@@ -24,6 +24,8 @@ export function WorkflowRun({
 }) {
   const { steps } = data;
   const graph = dependencies(steps);
+  const depths = graph ? branchDepths(graph) : [];
+  const complete = graph ? completedBranches(graph, depths, steps) : [];
   const [view, setView] = useState<'graph' | 'timeline'>(graph?.parallel ? 'graph' : 'timeline');
   const diagram = graph && view === 'graph';
   const [choice, setChoice] = useState<{ index: number; revision: number }>();
@@ -87,24 +89,23 @@ export function WorkflowRun({
               {timelineGroups(graph, steps.length).map((group) => {
                 const parallel = group.length > 1;
                 const parent = graph?.parents[group[0]];
-                // Show the next single-child step as a continuation of the last branch.
-                const nested =
-                  !parallel &&
-                  parent?.length === 1 &&
-                  parent[0] === group[0] - 1 &&
-                  graph?.children[parent[0]].length === 1 &&
-                  graph.parents[parent[0]].some((i) => graph.children[i].length > 1);
-                const finished = group.filter((i) => steps[i].status === 'completed').length;
+                const depth = depths[group[0]] ?? 0;
+                const finished = group.filter((i) => complete[i]).length;
                 return (
                   <li
                     key={group[0]}
-                    className={parallel ? 'branch-block' : nested ? 'nested-step' : 'single-block'}
+                    className={parallel ? 'branch-block' : 'single-block'}
+                    style={
+                      {
+                        '--indent': Math.min(3, Math.max(0, depth - (parallel ? 1 : 0))),
+                      } as React.CSSProperties
+                    }
                   >
                     {parallel && (
                       <div className="branch-title">
                         <GitFork />{' '}
-                        {graph?.parents[group[0]].length === 1 && graph.levels.length > 3
-                          ? steps[graph.parents[group[0]][0]].name + ' branches'
+                        {graph && parent?.length === 1 && graph.levels.length > 3
+                          ? steps[parent[0]].name + ' branches'
                           : 'Parallel steps'}
                         <small>
                           {finished} of {group.length} complete

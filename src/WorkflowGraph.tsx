@@ -1,7 +1,7 @@
 import { useRef, useLayoutEffect, useState } from 'react';
 import type { Detail } from './api';
 import { statuses, title } from './execution';
-import type { dependencies } from './dependencies.mjs';
+import { type dependencies, graphLayout } from './dependencies.mjs';
 
 type Graph = NonNullable<ReturnType<typeof dependencies>>;
 const width = 154,
@@ -22,9 +22,10 @@ export function WorkflowGraph({
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   const canvasWidth = (graph.levels.length - 1) * column + width + inset * 2;
-  const rows = Math.max(...graph.levels.map((level) => level.length));
+  const { rows, positions: slots, edges } = graphLayout(graph);
   const canvasHeight = (rows - 1) * row + height + inset * 2 + 14;
   const [fit, setFit] = useState(false);
+  const [custom, changeZoom] = useState<number>();
   const [scale, setScale] = useState(1);
   useLayoutEffect(() => {
     const el = viewport.current;
@@ -34,25 +35,18 @@ export function WorkflowGraph({
       setScale(
         fit
           ? Math.min(1, el.clientWidth / canvasWidth, el.clientHeight / canvasHeight)
-          : el.clientWidth < 490
-            ? 0.78
-            : 1,
+          : (custom ?? (el.clientWidth < 490 ? 0.78 : 1)),
       );
     }
     resize();
     const observer = new ResizeObserver(resize);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [fit, canvasWidth, canvasHeight]);
-  const positions: { x: number; y: number }[] = [];
-  graph.levels.forEach((level, c) =>
-    level.forEach((id, r) => {
-      positions[id] = {
-        x: inset + c * column,
-        y: inset + 14 + ((rows - level.length) / 2 + r) * row,
-      };
-    }),
-  );
+  }, [fit, custom, canvasWidth, canvasHeight]);
+  const positions = slots.map((slot) => ({
+    x: inset + slot.col * column,
+    y: inset + 14 + slot.row * row,
+  }));
   const { x, y } = positions[index];
   useLayoutEffect(() => {
     const el = viewport.current;
@@ -73,43 +67,39 @@ export function WorkflowGraph({
           style={{ width: canvasWidth, height: canvasHeight, zoom: scale }}
         >
           <svg width={canvasWidth} height={canvasHeight} aria-hidden="true">
-            {graph.parents.map((parents, to) =>
-              parents.map((from) => {
-                const start = positions[from],
-                  end = positions[to];
-                const sx = start.x + width,
-                  sy = start.y + height / 2;
-                const ex = end.x,
-                  ey = end.y + height / 2;
-                // Keep a branch in its own lane when a sibling takes an extra step.
-                // Detour around the graph only if an intermediate node blocks it.
-                const long = end.x - start.x > column;
-                const blocked =
-                  long &&
-                  positions.some(
-                    (p) => p.x > start.x && p.x < end.x && sy >= p.y - 8 && sy <= p.y + height + 8,
-                  );
-                const lane = sy > canvasHeight / 2 ? canvasHeight - 8 : 12;
-                const bend = ex - column + width;
-                const path = blocked
-                  ? `M${sx} ${sy} h18 V${lane} H${ex - 18} V${ey} H${ex - 5}`
-                  : `M${sx} ${sy} H${bend} C${bend + 32} ${sy} ${ex - 32} ${ey} ${ex - 5} ${ey}`;
-                const done = steps[from].status === 'completed';
-                return (
-                  <g key={from + '-' + to} className={steps[from].status}>
-                    <path
-                      d={path}
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinejoin="round"
-                      fill="none"
-                      strokeDasharray={done ? 'none' : '5 4'}
-                    />
-                    <path d={`M${ex - 8} ${ey - 4} l7 4 -7 4z`} fill="currentColor" />
-                  </g>
-                );
-              }),
-            )}
+            {edges.map(({ from, to, via }) => {
+              const start = positions[from];
+              const ex = positions[to].x,
+                ey = positions[to].y + height / 2;
+              let sx = start.x + width,
+                sy = start.y + height / 2;
+              let path = `M${sx} ${sy}`;
+              for (const slot of [...via, to]) {
+                const target = positions[slot];
+                const y = target.y + height / 2;
+                const end = target.x - (slot === to ? 5 : 0);
+                path += ` C${sx + 30} ${sy} ${end - 30} ${y} ${end} ${y}`;
+                if (slot !== to) {
+                  sx = target.x + width;
+                  sy = y;
+                  path += ` H${sx}`;
+                }
+              }
+              const done = steps[from].status === 'completed';
+              return (
+                <g key={from + '-' + to} className={steps[from].status}>
+                  <path
+                    d={path}
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinejoin="round"
+                    fill="none"
+                    strokeDasharray={done ? 'none' : '5 4'}
+                  />
+                  <path d={`M${ex - 8} ${ey - 4} l7 4 -7 4z`} fill="currentColor" />
+                </g>
+              );
+            })}
           </svg>
           {steps.map((step, i) => {
             const Icon = statuses[step.status];
@@ -136,9 +126,39 @@ export function WorkflowGraph({
           })}
         </div>
       </div>
-      <button className="fit-map" aria-pressed={fit} onClick={() => setFit(!fit)}>
-        {fit ? 'Actual size' : 'Fit graph'}
-      </button>
+      <div className="graph-tools">
+        <button
+          disabled={scale <= 0.25}
+          onClick={() => {
+            setFit(false);
+            changeZoom(Math.max(0.25, scale - 0.15));
+          }}
+          aria-label="Zoom out"
+        >
+          −
+        </button>
+        <output>{Math.round(scale * 100)}%</output>
+        <button
+          disabled={scale >= 1.5}
+          onClick={() => {
+            setFit(false);
+            changeZoom(Math.min(1.5, scale + 0.15));
+          }}
+          aria-label="Zoom in"
+        >
+          +
+        </button>
+        <button
+          className="fit-map"
+          aria-pressed={fit}
+          onClick={() => {
+            changeZoom(undefined);
+            setFit(!fit);
+          }}
+        >
+          {fit ? 'Actual size' : 'Fit graph'}
+        </button>
+      </div>
     </div>
   );
 }

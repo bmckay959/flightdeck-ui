@@ -1364,6 +1364,12 @@ tr[aria-selected='true'] td:first-child {
 .batch-progress span {
   background: currentColor;
 }
+.batch-progress .running {
+  background: color-mix(in srgb, var(--blue) 30%, var(--paper));
+}
+.batch-progress .waiting {
+  background: var(--line);
+}
 .batch-filters {
   display: flex;
   flex-wrap: wrap;
@@ -1401,21 +1407,39 @@ tr[aria-selected='true'] td:first-child {
 }
 
 @media (min-width: 791px) {
-  .nested-step {
-    padding-left: 64px;
+  .rail li {
+    margin-left: calc(var(--indent, 0) * 18px);
   }
-  .nested-step button {
-    padding: 8px;
+  .branch-title {
+    line-height: 1.35;
+  }
+  .branch-title small {
+    white-space: nowrap;
+  }
+  .rail .branch-block button {
+    padding-inline: 6px;
     gap: 8px;
   }
-  .nested-step button::before {
-    content: '';
-    position: absolute;
-    left: -18px;
-    bottom: 50%;
-    width: 16px;
-    height: calc(50% + 12px);
-    border-left: 1px solid var(--dune);
-    border-bottom: 1px solid var(--dune);
-  }
+}
+.graph-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 6px 8px;
+}
+.graph-tools button {
+  font-size: 16px;
+  min-height: 32px;
+  padding: 2px 10px;
+}
+.graph-tools output {
+  font-size: 12px;
+  width: 42px;
+  text-align: center;
+  color: var(--muted);
+}
+.graph-tools .fit-map {
+  font-size: 12px;
+  margin: 0 0 0 6px;
 }

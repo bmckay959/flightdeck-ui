@@ -48,6 +48,12 @@ const definitions = [
   ['DeliverWebhook', 'jobs', 'events'],
 ];
 const descriptions = {
+  'Keyboard navigation':
+    'Check tab order, focus visibility and keyboard controls across the release.',
+  'Color contrast checks': 'Verify text and control contrast in both themes.',
+  'Review accessibility':
+    'Combine screen reader, keyboard and contrast results before packaging the web build.',
+  'Review licenses': 'Wait for the license review batch to finish before deploying either package.',
   'Screen reader checks':
     'Verify navigation and announcements with a screen reader after automated accessibility checks pass.',
   'Contract tests': 'Check API responses against the published contract before packaging the API.',
@@ -133,33 +139,41 @@ export function createMock(now = Date.now) {
     ['Prepare release', [], 'completed'],
     ['Build web', ['Prepare release'], 'completed'],
     ['Build API', ['Prepare release'], 'completed'],
-    ['Review licenses', ['Prepare release'], 'completed'],
-    ['Browser checks', ['Build web'], 'running'],
+    ['Review licenses', ['Prepare release'], 'waiting'],
+    ['Browser checks', ['Build web'], 'completed'],
     ['Visual checks', ['Build web'], 'completed'],
-    ['Accessibility checks', ['Build web'], 'running'],
-    ['Screen reader checks', ['Accessibility checks'], 'pending'],
-    ['Unit tests', ['Build API'], 'running'],
+    ['Accessibility checks', ['Build web'], 'completed'],
+    ['Screen reader checks', ['Accessibility checks'], 'completed'],
+    ['Keyboard navigation', ['Accessibility checks'], 'failed'],
+    ['Color contrast checks', ['Accessibility checks'], 'running'],
+    [
+      'Review accessibility',
+      ['Screen reader checks', 'Keyboard navigation', 'Color contrast checks'],
+      'pending',
+    ],
+    ['Unit tests', ['Build API'], 'completed'],
     ['Integration tests', ['Build API'], 'running'],
     ['Contract tests', ['Build API'], 'running'],
-    ['Package web', ['Browser checks', 'Visual checks', 'Screen reader checks'], 'pending'],
+    ['Package web', ['Browser checks', 'Visual checks', 'Review accessibility'], 'pending'],
     ['Package API', ['Unit tests', 'Integration tests', 'Contract tests'], 'pending'],
     ['Deploy release', ['Review licenses', 'Package web', 'Package API'], 'pending'],
     ['Notify team', ['Deploy release'], 'pending'],
   ];
   const releaseSteps = release.map(([name]) => name);
   const releasePlan = release.map(([, deps]) => deps.map((name) => releaseSteps.indexOf(name)));
-  rows.push({
+  const releaseRun = {
     name: 'PublishRelease',
     kind: 'workflows',
     queue: 'releases',
     id: 'wf_release',
-    started_at: new Date(start - 95000).toISOString(),
+    started_at: new Date(start - 240000).toISOString(),
     revision: 1,
-    status: 'running',
-    retryable: false,
+    status: 'failed',
+    retryable: true,
     duration_ms: null,
     steps: releaseSteps,
-  });
+  };
+  rows.push(releaseRun);
   // Batch members are the same jobs returned by /executions and /jobs/{id}.
   // A workflow waiting for a batch resumes only after every member succeeds.
   const batches = [
@@ -182,9 +196,18 @@ export function createMock(now = Date.now) {
       names: ['Index catalog', 'Refresh filters', 'Clear cache'],
       states: ['completed', 'completed', 'completed'],
     },
+    {
+      name: 'Release license review',
+      parent: releaseRun,
+      queue: 'releases',
+      names: ['Check web dependencies', 'Check API dependencies', 'Review attribution notices'],
+      states: ['completed', 'running', 'completed'],
+    },
   ].map((seed, index) => {
     const id = 'batch-' + (index + 1);
-    const started_at = new Date(start - (index + 1) * 5 * 60000).toISOString();
+    const started_at = new Date(
+      start - (seed.parent === releaseRun ? 225000 : (index + 1) * 5 * 60000),
+    ).toISOString();
     const jobs = seed.names.map((name, i) => {
       const status = seed.states[i];
       return {
@@ -285,6 +308,9 @@ export function createMock(now = Date.now) {
     name: 'Provision workspace',
     description: 'Wait for all account setup jobs to succeed.',
   });
+  const licenseBatch = batches.find((b) => b.parent === releaseRun);
+  releaseRun.steps.find((step) => step.name === 'Review licenses').batch_id = licenseBatch.id;
+  batches.sort((a, b) => b.started_at.localeCompare(a.started_at));
   rows.sort((a, b) => b.started_at.localeCompare(a.started_at));
 
   function retryRow(row, targets) {
@@ -313,12 +339,7 @@ export function createMock(now = Date.now) {
     if (batch.parent && batchInfo(batch).status === 'completed') {
       const parent = batch.parent;
       const step = parent.steps.find((s) => s.batch_id === batch.id);
-      step.status = 'completed';
-      step.attempts.at(-1).status = 'completed';
-      parent.steps[2].status = 'running';
-      parent.steps[2].attempts.push(attempt('running'));
-      parent.status = 'running';
-      parent.revision++;
+      finishStep(parent, step);
     }
   }
   // Advance one in-flight branch per click so a reviewer can inspect the barrier.
@@ -332,6 +353,9 @@ export function createMock(now = Date.now) {
     if (!row || row.status !== 'running' || row.revision !== revision) return;
     const current = row.steps.find((s) => s.status === 'running');
     if (!current) return;
+    finishStep(row, current);
+  }
+  function finishStep(row, current) {
     current.status = 'completed';
     current.attempts.at(-1).status = 'completed';
     const done = new Set(row.steps.filter((s) => s.status === 'completed').map((s) => s.id));
@@ -342,6 +366,11 @@ export function createMock(now = Date.now) {
       }
     }
     row.revision++;
+    // Finishing an independent batch cannot clear a failed sibling or bypass a join.
+    row.status =
+      ['failed', 'running', 'waiting'].find((status) =>
+        row.steps.some((step) => step.status === status),
+      ) ?? 'completed';
     if (done.size === row.steps.length) {
       row.status = 'completed';
       row.duration_ms = now() - Date.parse(row.started_at);
