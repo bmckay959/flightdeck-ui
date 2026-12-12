@@ -1,5 +1,4 @@
 import { Batches } from './Batches';
-import { Landscape } from './Landscape';
 import { time, title, formatDuration, Badge, statuses } from './execution';
 import { Chart } from './Charts';
 import { Inspector } from './Inspector';
@@ -120,55 +119,53 @@ function App() {
         </div>
       </aside>
       <main>
-        <div className="hero">
-          <Landscape />
-          <div className="hero-inner">
-            <div className="title">
-              <button className="mobile" aria-label="Open navigation" onClick={() => toggle(true)}>
-                <Menu />
-              </button>
-              <h1>{title(page)}</h1>
-            </div>
-            <div className="tools">
-              <label className="period">
-                <Clock3 />
-                <select
-                  aria-label="Time range"
-                  value={hours}
-                  onChange={(e) => {
-                    select(undefined);
-                    setHours(Number(e.target.value));
-                    move(0);
-                  }}
-                >
-                  {[1, 6, 24].map((h) => (
-                    <option key={h} value={h}>
-                      Last {h} hour{h > 1 ? 's' : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button title="Refresh data" aria-label="Refresh data" onClick={refresh}>
-                <RefreshCw />
-              </button>
-              <button
-                title="Toggle theme"
-                aria-label="Toggle theme"
-                onClick={() => {
-                  theme(!dark);
-                  try {
-                    localStorage.setItem('theme', dark ? 'light' : 'dark');
-                  } catch {
-                    /* File previews can disable storage. */
-                  }
+        <header className="page-header">
+          <div className="title">
+            <button className="mobile" aria-label="Open navigation" onClick={() => toggle(true)}>
+              <Menu />
+            </button>
+            <h1>{title(page)}</h1>
+          </div>
+          <div className="tools">
+            {cap?.driver === 'Demo driver' && <small>Demo data</small>}
+            <label className="period">
+              <Clock3 />
+              <span aria-hidden="true">{hours}h</span>
+              <select
+                aria-label="Time range"
+                value={hours}
+                onChange={(e) => {
+                  select(undefined);
+                  setHours(Number(e.target.value));
+                  move(0);
                 }}
               >
-                {dark ? <Sun /> : <Moon />}
-              </button>
-              {cap?.driver === 'Demo driver' && <small>Demo data</small>}
-            </div>
+                {[1, 6, 24].map((h) => (
+                  <option key={h} value={h}>
+                    Last {h} hour{h > 1 ? 's' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button title="Refresh data" aria-label="Refresh data" onClick={refresh}>
+              <RefreshCw />
+            </button>
+            <button
+              title="Toggle theme"
+              aria-label="Toggle theme"
+              onClick={() => {
+                theme(!dark);
+                try {
+                  localStorage.setItem('theme', dark ? 'light' : 'dark');
+                } catch {
+                  /* File previews can disable storage. */
+                }
+              }}
+            >
+              {dark ? <Sun /> : <Moon />}
+            </button>
           </div>
-        </div>
+        </header>
         <div className="content">
           {error ? (
             <p role="alert">
