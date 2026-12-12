@@ -48,6 +48,8 @@ const definitions = [
   ['DeliverWebhook', 'jobs', 'events'],
 ];
 const descriptions = {
+  'Accessibility checks':
+    'Check keyboard navigation, labels and color contrast before packaging the web build.',
   'Check prices': 'Compare supplier prices with the catalog.',
   'Check quantities': 'Check the available quantities at each warehouse.',
   'Validate order': 'Check the shipping address and verify that each item can be ordered.',
@@ -123,6 +125,100 @@ export function createMock(now = Date.now) {
       });
     }
   }
+  // The release has two independent test suites and a separate license gate.
+  const release = [
+    ['Prepare release', [], 'completed'],
+    ['Build web', ['Prepare release'], 'completed'],
+    ['Build API', ['Prepare release'], 'completed'],
+    ['Review licenses', ['Prepare release'], 'completed'],
+    ['Browser checks', ['Build web'], 'running'],
+    ['Visual checks', ['Build web'], 'completed'],
+    ['Accessibility checks', ['Build web'], 'running'],
+    ['Unit tests', ['Build API'], 'running'],
+    ['Integration tests', ['Build API'], 'running'],
+    ['Package web', ['Browser checks', 'Visual checks', 'Accessibility checks'], 'pending'],
+    ['Package API', ['Unit tests', 'Integration tests'], 'pending'],
+    ['Deploy release', ['Review licenses', 'Package web', 'Package API'], 'pending'],
+    ['Notify team', ['Deploy release'], 'pending'],
+  ];
+  const releaseSteps = release.map(([name]) => name);
+  const releasePlan = release.map(([, deps]) => deps.map((name) => releaseSteps.indexOf(name)));
+  rows.push({
+    name: 'PublishRelease',
+    kind: 'workflows',
+    queue: 'releases',
+    id: 'wf_release',
+    started_at: new Date(start - 95000).toISOString(),
+    revision: 1,
+    status: 'running',
+    retryable: false,
+    duration_ms: null,
+    steps: releaseSteps,
+  });
+  // Batch members are the same jobs returned by /executions and /jobs/{id}.
+  // A workflow waiting for a batch resumes only after every member succeeds.
+  const batches = [
+    {
+      name: 'Provision customer workspace',
+      parent: rows[4],
+      queue: 'accounts',
+      names: ['Create profile', 'Sync preferences', 'Seed workspace', 'Index workspace'],
+      states: ['completed', 'failed', 'completed', 'failed'],
+    },
+    {
+      name: 'Prepare shipping labels',
+      queue: 'orders',
+      names: ['Print label', 'Pack slips', 'Book carrier', 'Notify warehouse'],
+      states: ['completed', 'running', 'running', 'completed'],
+    },
+    {
+      name: 'Publish catalog',
+      queue: 'catalog',
+      names: ['Index catalog', 'Refresh filters', 'Clear cache'],
+      states: ['completed', 'completed', 'completed'],
+    },
+  ].map((seed, index) => {
+    const id = 'batch-' + (index + 1);
+    const started_at = new Date(start - (index + 1) * 5 * 60000).toISOString();
+    const jobs = seed.names.map((name, i) => {
+      const status = seed.states[i];
+      return {
+        id: 'jb_' + id + '-' + i,
+        batch_id: id,
+        kind: 'jobs',
+        name,
+        queue: seed.queue,
+        status,
+        started_at,
+        duration_ms: status === 'running' ? null : 500 + i * 230,
+        revision: 1,
+        retryable: status === 'failed',
+        steps: [],
+      };
+    });
+    rows.push(...jobs);
+    return { id, name: seed.name, started_at, jobs, parent: seed.parent, revision: 1 };
+  });
+  function batchInfo(batch) {
+    const counts = { completed: 0, running: 0, waiting: 0, failed: 0 };
+    for (const job of batch.jobs) counts[job.status]++;
+    return {
+      id: batch.id,
+      name: batch.name,
+      started_at: batch.started_at,
+      counts,
+      total: batch.jobs.length,
+      revision: batch.revision,
+      status: counts.running
+        ? 'running'
+        : counts.waiting
+          ? 'waiting'
+          : counts.failed
+            ? 'failed'
+            : 'completed',
+      retryable: counts.failed > 0 && batch.jobs.every((j) => j.status !== 'failed' || j.retryable),
+    };
+  }
   function summary({ steps, ...item }) {
     return item;
   }
@@ -132,7 +228,12 @@ export function createMock(now = Date.now) {
   for (const row of rows) {
     const names = row.steps.length ? row.steps : [row.name];
     const split = ['ProcessOrder', 'SyncInventory', 'FulfillShipment'].includes(row.name);
-    const plan = split ? [[], [0], [0], [0], [1, 2, 3]] : names.map((_, i) => (i ? [i - 1] : []));
+    const plan =
+      row.id === 'wf_release'
+        ? releasePlan
+        : split
+          ? [[], [0], [0], [0], [1, 2, 3]]
+          : names.map((_, i) => (i ? [i - 1] : []));
     const key = (i) => 'step-' + (i + 1);
     const focus = Math.min(1, names.length - 1);
     row.steps = names.map((name, i) => {
@@ -148,6 +249,7 @@ export function createMock(now = Date.now) {
       if (row.name === 'FulfillShipment' && row.status === 'running')
         status = i === 0 ? 'running' : 'pending';
       if (row.status === 'completed') status = 'completed';
+      if (row.id === 'wf_release') status = release[i][2];
       const attempts =
         status === 'pending'
           ? []
@@ -163,6 +265,7 @@ export function createMock(now = Date.now) {
             : [attempt(status)];
       return {
         id: key(i),
+        retryable: row.kind === 'workflows' && status === 'failed',
         depends_on: plan[i].map(key),
         name,
         description: descriptions[name],
@@ -171,8 +274,55 @@ export function createMock(now = Date.now) {
       };
     });
   }
+  const onboarding = batches[0].parent;
+  Object.assign(onboarding.steps[1], {
+    batch_id: batches[0].id,
+    name: 'Provision workspace',
+    description: 'Wait for all account setup jobs to succeed.',
+  });
+  rows.sort((a, b) => b.started_at.localeCompare(a.started_at));
+
+  function retryRow(row, targets) {
+    for (const step of targets) {
+      step.status = 'running';
+      step.retryable = false;
+      step.attempts.push(attempt('running'));
+    }
+    const failed = row.steps.some((s) => s.status === 'failed');
+    Object.assign(row, {
+      status: failed ? 'failed' : 'running',
+      revision: row.revision + 1,
+      retryable: failed,
+      duration_ms: null,
+    });
+  }
+  function advanceBatch(batch) {
+    const job = batch.jobs.find((j) => j.status === 'running');
+    if (!job) return;
+    job.status = 'completed';
+    job.duration_ms = now() - Date.parse(job.started_at);
+    job.revision++;
+    job.steps[0].status = 'completed';
+    job.steps[0].attempts.at(-1).status = 'completed';
+    batch.revision++;
+    if (batch.parent && batchInfo(batch).status === 'completed') {
+      const parent = batch.parent;
+      const step = parent.steps.find((s) => s.batch_id === batch.id);
+      step.status = 'completed';
+      step.attempts.at(-1).status = 'completed';
+      parent.steps[2].status = 'running';
+      parent.steps[2].attempts.push(attempt('running'));
+      parent.status = 'running';
+      parent.revision++;
+    }
+  }
   // Advance one in-flight branch per click so a reviewer can inspect the barrier.
   function advance(id, revision) {
+    const batch = batches.find((b) => b.id === id);
+    if (batch) {
+      if (batch.revision === revision) advanceBatch(batch);
+      return;
+    }
     const row = rows.find((r) => r.id === id && r.kind === 'workflows');
     if (!row || row.status !== 'running' || row.revision !== revision) return;
     const current = row.steps.find((s) => s.status === 'running');
@@ -201,7 +351,15 @@ export function createMock(now = Date.now) {
       return Response.json({
         api_version: '1',
         driver: 'Demo driver',
-        features: { workflows: true, jobs: true, workflow_retry: true, job_retry: true },
+        features: {
+          workflows: true,
+          jobs: true,
+          workflow_retry: true,
+          job_retry: true,
+          step_retry: true,
+          batches: true,
+          batch_retry: true,
+        },
       });
     if (request.method === 'GET' && (path === 'overview' || path === 'executions')) {
       const hours = Number(q.get('hours') ?? 24);
@@ -239,27 +397,61 @@ export function createMock(now = Date.now) {
         items: match.slice(offset, offset + 10).map(summary),
       });
     }
-    const [kind, id, action] = path.split('/');
+    const parts = path.split('/');
+    const [kind, id, action] = parts;
+    if (kind === 'batches') {
+      const offset = Number(q.get('offset') || 0);
+      if (!Number.isSafeInteger(offset) || offset < 0) return error(400, 'Invalid offset.');
+      if (!id && request.method === 'GET') {
+        const hours = Number(q.get('hours') ?? 24);
+        if (![1, 6, 24].includes(hours)) return error(400, 'Invalid window.');
+        const matching = batches.filter((b) => Date.parse(b.started_at) >= now() - hours * hour);
+        return Response.json({
+          items: matching.slice(offset, offset + 10).map(batchInfo),
+          total: matching.length,
+        });
+      }
+      const batch = batches.find((b) => b.id === id);
+      if (!batch) return error(404, 'Unknown batch.');
+      if (!action && request.method === 'GET') {
+        const members = batch.jobs.filter((j) => !q.get('status') || j.status === q.get('status'));
+        return Response.json({
+          ...batchInfo(batch),
+          jobs: { items: members.slice(offset, offset + 10).map(summary), total: members.length },
+        });
+      }
+      if (action === 'retry' && request.method === 'POST' && parts.length === 3) {
+        const payload = await request.json().catch(() => null);
+        if (!Number.isSafeInteger(payload?.revision)) return error(400, 'Revision required.');
+        if (batch.revision !== payload.revision || !batchInfo(batch).counts.failed)
+          return error(409, 'Batch changed.');
+        if (!batchInfo(batch).retryable) return error(403, 'Retry unavailable.');
+        for (const job of batch.jobs) if (job.status === 'failed') retryRow(job, job.steps);
+        batch.revision++;
+        return Response.json(batchInfo(batch));
+      }
+      return error(405, 'Unsupported action.');
+    }
+    const single =
+      kind === 'workflows' && action === 'steps' && parts.length === 5 && parts[4] === 'retry';
     const row = rows.find((r) => r.kind === kind && r.id === id);
     if (!row) return error(404, 'Execution not found.');
     if (!action && request.method === 'GET') return Response.json(row);
-    if (action === 'retry' && request.method === 'POST') {
+    if ((single || (action === 'retry' && parts.length === 3)) && request.method === 'POST') {
       const payload = await request.json().catch(() => null);
       const revision = payload?.revision;
       if (!Number.isSafeInteger(revision)) return error(400, 'A revision is required.');
       if (revision !== row.revision || row.status !== 'failed')
         return error(409, 'Execution changed. Refresh before retrying.');
-      if (!row.retryable) return error(403, 'Retry is unavailable.');
-      for (const step of row.steps.filter((s) => s.status === 'failed')) {
-        step.status = 'running';
-        step.attempts.push(attempt('running'));
-      }
-      Object.assign(row, {
-        status: 'running',
-        revision: row.revision + 1,
-        retryable: false,
-        duration_ms: null,
-      });
+      const targets = single
+        ? row.steps.filter((s) => s.id === parts[3])
+        : row.steps.filter((s) => s.status === 'failed');
+      if (!targets.length) return error(404, 'Step not found.');
+      if (single && targets[0].status !== 'failed') return error(409, 'Step is not failed.');
+      if (single ? !targets[0].retryable : !row.retryable)
+        return error(403, 'Retry is unavailable.');
+      retryRow(row, targets);
+      if (row.batch_id) batches.find((b) => b.id === row.batch_id).revision++;
       return Response.json(row);
     }
     return error(405, 'Unsupported action.');

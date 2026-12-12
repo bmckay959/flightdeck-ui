@@ -900,21 +900,7 @@ dialog.wide {
   min-height: 0;
   overflow: auto;
 }
-.rail li {
-  position: relative;
-}
-.rail li:not(:last-child):after {
-  content: '';
-  position: absolute;
-  left: 29px;
-  top: calc(50% + 17px);
-  height: calc(100% - 34px);
-  border-left: 2px dotted var(--line);
-  pointer-events: none;
-}
-.rail li.completed:after {
-  border-left: 2px solid color-mix(in srgb, var(--green) 50%, transparent);
-}
+
 .rail button {
   width: 100%;
   background: transparent;
@@ -923,7 +909,6 @@ dialog.wide {
   text-align: left;
   padding: 12px;
   gap: 14px;
-  color: inherit;
 }
 .rail button:focus-visible {
   outline-offset: -2px;
@@ -949,7 +934,7 @@ dialog.wide {
   margin-left: auto;
 }
 .rail .pending b,
-.rail li.pending {
+.rail .pending {
   color: var(--muted);
 }
 .rail [aria-current] small {
@@ -1038,13 +1023,10 @@ tr[aria-selected='true'] td:first-child {
   .rail li {
     flex: 0 0 auto;
   }
-  .rail li:after,
   .rail button > svg {
     display: none;
   }
-  .rail button {
-    height: 100%;
-  }
+
   .rail b {
     white-space: nowrap;
   }
@@ -1152,9 +1134,7 @@ tr[aria-selected='true'] td:first-child {
 .view-bar small {
   text-align: right;
 }
-.rail li.unlinked:after {
-  display: none;
-}
+
 .rail ol {
   margin-top: 0;
 }
@@ -1273,9 +1253,6 @@ tr[aria-selected='true'] td:first-child {
   }
 }
 @media (max-width: 610px) {
-  .graph-canvas {
-    zoom: 0.76;
-  }
   .view-bar small {
     font-size: 11px;
   }
@@ -1292,5 +1269,133 @@ tr[aria-selected='true'] td:first-child {
   }
   .graph-viewport {
     max-height: 370px;
+  }
+}
+
+.rail li {
+  position: static;
+}
+.rail button {
+  position: relative;
+}
+.rail button small svg {
+  height: 13px;
+  width: 13px;
+  margin-right: 3px;
+}
+.branch-block {
+  margin: 6px 0;
+  padding: 6px 3px 8px 42px;
+}
+.branch-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 650;
+  margin: 0 6px 6px -20px;
+  flex-wrap: wrap;
+}
+.branch-title small {
+  margin-left: auto;
+}
+.branch-block button {
+  padding: 9px;
+  gap: 10px;
+}
+.branch-block button:before {
+  content: '';
+  position: absolute;
+  left: -13px;
+  top: 50%;
+  border-top: 1px solid var(--dune);
+  width: 12px;
+}
+.branch-block button:after {
+  content: '';
+  position: absolute;
+  left: -13px;
+  top: -1px;
+  height: calc(100% + 2px);
+  border-left: 1px solid var(--dune);
+}
+.branch-block button:last-child:after {
+  height: 50%;
+}
+.scoped {
+  margin-top: 14px;
+  width: fit-content;
+  flex-shrink: 0;
+}
+@media (max-width: 790px) {
+  .rail ol {
+    align-items: center;
+  }
+  .branch-block {
+    margin: 0;
+    padding: 4px 6px;
+  }
+  .branch-block button {
+    display: inline-flex;
+    width: auto;
+    margin: 0 2px;
+  }
+  .branch-title {
+    margin: 0 6px;
+  }
+  .branch-block button:before,
+  .branch-block button:after {
+    display: none;
+  }
+}
+.batch-progress {
+  min-width: 165px;
+  font-size: 13px;
+  color: var(--ink);
+}
+.batch-progress > div:last-child {
+  height: 6px;
+  display: flex;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--line);
+  margin-top: 6px;
+}
+.batch-progress span {
+  background: currentColor;
+}
+.batch-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 18px;
+}
+.batch-filters button[aria-pressed='true'] {
+  background: var(--tint);
+  color: var(--primary);
+}
+
+.map-frame {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border-right: 1px solid var(--line);
+}
+.map-frame .graph-viewport {
+  flex: 1;
+  border: 0;
+}
+.fit-map {
+  align-self: flex-end;
+  margin: 4px 10px;
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: 12px;
+}
+@media (max-height: 540px) {
+  .map-frame .graph-viewport {
+    flex: auto;
   }
 }

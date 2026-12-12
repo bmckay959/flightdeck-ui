@@ -1,3 +1,4 @@
+import { Batches } from './Batches';
 import { Landscape } from './Landscape';
 import { time, title, formatDuration, Badge, statuses } from './execution';
 import { Chart } from './Charts';
@@ -9,6 +10,7 @@ import {
   LayoutDashboard,
   Workflow,
   Layers3,
+  Boxes,
   CircleAlert,
   RefreshCw,
   Sun,
@@ -27,6 +29,7 @@ const pages = {
   overview: LayoutDashboard,
   workflows: Workflow,
   jobs: Layers3,
+  batches: Boxes,
   failures: CircleAlert,
 };
 type Page = keyof typeof pages;
@@ -58,14 +61,19 @@ function App() {
   const info = useLoad<Capabilities>('capabilities', tick);
   const cap = info?.value;
   const overview = page === 'overview';
+  const batchPage = page === 'batches';
   const ready = cap?.api_version === '1' && (cap.features.jobs || cap.features.workflows);
-  const allowedPage = page === 'jobs' || page === 'workflows' ? cap?.features[page] : true;
+  const allowedPage =
+    page === 'jobs' || page === 'workflows' || batchPage ? cap?.features[page] : true;
   const aggregate = useLoad<Overview>(ready ? 'overview?hours=' + hours : '', tick);
   const params = new URLSearchParams({ hours: String(hours), offset: String(offset) });
   if (page === 'jobs' || page === 'workflows') params.set('kind', page);
   if (status || page === 'failures') params.set('status', page === 'failures' ? 'failed' : status);
   if (query) params.set('q', query);
-  const list = useLoad<Results>(ready && allowedPage ? 'executions?' + params : '', tick);
+  const list = useLoad<Results>(
+    ready && allowedPage && !batchPage ? 'executions?' + params : '',
+    tick,
+  );
   const stats = aggregate?.value;
   const result = list?.value;
   const error = info?.error || aggregate?.error || list?.error;
@@ -85,7 +93,8 @@ function App() {
         <div className="eyebrow">Workspace</div>
         <nav>
           {(Object.keys(pages) as Page[]).map((key) => {
-            if ((key === 'jobs' || key === 'workflows') && !cap?.features[key]) return null;
+            if ((key === 'jobs' || key === 'workflows' || key === 'batches') && !cap?.features[key])
+              return null;
             const Icon = pages[key];
             return (
               <button
@@ -173,6 +182,8 @@ function App() {
                 ? 'This driver has no enabled resources.'
                 : 'Unsupported API version.'}
             </p>
+          ) : batchPage && cap.features.batches ? (
+            <Batches key={hours} hours={hours} tick={tick} cap={cap} refresh={refresh} />
           ) : !allowedPage ? (
             <p>
               This view is unavailable.{' '}

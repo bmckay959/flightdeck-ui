@@ -1,4 +1,4 @@
-import { useRef, useLayoutEffect } from 'react';
+import { useRef, useLayoutEffect, useState } from 'react';
 import type { Detail } from './api';
 import { statuses, title } from './execution';
 import type { dependencies } from './dependencies.mjs';
@@ -24,6 +24,26 @@ export function WorkflowGraph({
   const canvasWidth = (graph.levels.length - 1) * column + width + inset * 2;
   const rows = Math.max(...graph.levels.map((level) => level.length));
   const canvasHeight = (rows - 1) * row + height + inset * 2 + 14;
+  const [fit, setFit] = useState(false);
+  const [scale, setScale] = useState(1);
+  useLayoutEffect(() => {
+    const el = viewport.current;
+    if (!el) return;
+    function resize() {
+      if (!el) return;
+      setScale(
+        fit
+          ? Math.min(1, el.clientWidth / canvasWidth, el.clientHeight / canvasHeight)
+          : el.clientWidth < 490
+            ? 0.78
+            : 1,
+      );
+    }
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [fit, canvasWidth, canvasHeight]);
   const positions: { x: number; y: number }[] = [];
   graph.levels.forEach((level, c) =>
     level.forEach((id, r) => {
@@ -37,67 +57,80 @@ export function WorkflowGraph({
   useLayoutEffect(() => {
     const el = viewport.current;
     if (!el) return;
-    el.scrollLeft = x + width / 2 - el.clientWidth / 2;
-    el.scrollTop = y + height / 2 - el.clientHeight / 2;
-  }, [x, y]);
+    el.scrollLeft = scale * (x + width / 2) - el.clientWidth / 2;
+    el.scrollTop = scale * (y + height / 2) - el.clientHeight / 2;
+  }, [x, y, scale]);
   return (
-    <div className="graph-viewport" ref={viewport} role="group" aria-label="Workflow dependencies">
-      <div className="graph-canvas" style={{ width: canvasWidth, height: canvasHeight }}>
-        <svg width={canvasWidth} height={canvasHeight} aria-hidden="true">
-          {graph.parents.map((parents, to) =>
-            parents.map((from) => {
-              const start = positions[from],
-                end = positions[to];
-              const sx = start.x + width,
-                sy = start.y + height / 2;
-              const ex = end.x,
-                ey = end.y + height / 2;
-              // Route dependencies spanning intermediate levels above those nodes.
-              const path =
-                end.x - start.x > column
-                  ? `M${sx} ${sy} h18 V12 H${ex - 18} V${ey} H${ex - 5}`
-                  : `M${sx} ${sy} C${sx + 32} ${sy} ${ex - 32} ${ey} ${ex - 5} ${ey}`;
-              const done = steps[from].status === 'completed';
-              return (
-                <g key={from + '-' + to} className={steps[from].status}>
-                  <path
-                    d={path}
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinejoin="round"
-                    fill="none"
-                    strokeDasharray={done ? 'none' : '5 4'}
-                  />
-                  <path d={`M${ex - 8} ${ey - 4} l7 4 -7 4z`} fill="currentColor" />
-                </g>
-              );
-            }),
-          )}
-        </svg>
-        {steps.map((step, i) => {
-          const Icon = statuses[step.status];
-          const parents = graph.parents[i];
-          const joined = parents.filter((j) => steps[j].status === 'completed').length;
-          return (
-            <button
-              key={step.id}
-              style={{ left: positions[i].x, top: positions[i].y, width, height }}
-              title={step.name}
-              className={'node ' + step.status}
-              aria-pressed={index === i}
-              onClick={() => inspect(i)}
-            >
-              <b>{step.name}</b>
-              <span>
-                <Icon />
-                {step.status === 'pending' && parents.length > 1
-                  ? `Join · ${joined}/${parents.length} ready`
-                  : title(step.status)}
-              </span>
-            </button>
-          );
-        })}
+    <div className="map-frame">
+      <div
+        className="graph-viewport"
+        ref={viewport}
+        role="group"
+        aria-label="Workflow dependencies"
+      >
+        <div
+          className="graph-canvas"
+          style={{ width: canvasWidth, height: canvasHeight, zoom: scale }}
+        >
+          <svg width={canvasWidth} height={canvasHeight} aria-hidden="true">
+            {graph.parents.map((parents, to) =>
+              parents.map((from) => {
+                const start = positions[from],
+                  end = positions[to];
+                const sx = start.x + width,
+                  sy = start.y + height / 2;
+                const ex = end.x,
+                  ey = end.y + height / 2;
+                // Route dependencies spanning intermediate levels above those nodes.
+                const path =
+                  end.x - start.x > column
+                    ? `M${sx} ${sy} h18 V12 H${ex - 18} V${ey} H${ex - 5}`
+                    : `M${sx} ${sy} C${sx + 32} ${sy} ${ex - 32} ${ey} ${ex - 5} ${ey}`;
+                const done = steps[from].status === 'completed';
+                return (
+                  <g key={from + '-' + to} className={steps[from].status}>
+                    <path
+                      d={path}
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinejoin="round"
+                      fill="none"
+                      strokeDasharray={done ? 'none' : '5 4'}
+                    />
+                    <path d={`M${ex - 8} ${ey - 4} l7 4 -7 4z`} fill="currentColor" />
+                  </g>
+                );
+              }),
+            )}
+          </svg>
+          {steps.map((step, i) => {
+            const Icon = statuses[step.status];
+            const parents = graph.parents[i];
+            const joined = parents.filter((j) => steps[j].status === 'completed').length;
+            return (
+              <button
+                key={step.id}
+                style={{ left: positions[i].x, top: positions[i].y, width, height }}
+                title={step.name}
+                className={'node ' + step.status}
+                aria-pressed={index === i}
+                onClick={() => inspect(i)}
+              >
+                <b>{step.name}</b>
+                <span>
+                  <Icon />
+                  {step.status === 'pending' && parents.length > 1
+                    ? `Join · ${joined}/${parents.length} ready`
+                    : title(step.status)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
+      <button className="fit-map" aria-pressed={fit} onClick={() => setFit(!fit)}>
+        {fit ? 'Actual size' : 'Fit graph'}
+      </button>
     </div>
   );
 }

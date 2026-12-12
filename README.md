@@ -32,3 +32,11 @@ Run `npm test` for mock and contract checks, then `npm run build`. In the demo, 
 Choose **Workflows → FulfillShipment** and click **Advance demo**. The first step releases three independent steps. Each click then completes one branch. The join stays pending until all three succeed. **ProcessOrder** opens partway through a split. **SyncInventory** shows a failed branch with retry history.
 
 Use **Graph** to inspect dependencies and **Timeline** for execution order. The two views share the selected step. An operator can follow prerequisite links in either direction. Graphs require a unique step ID and explicit `depends_on` list for each step, including an empty list for roots. Missing or invalid graphs fall back to Timeline. The simulation control is only available with the mock driver.
+
+**PublishRelease** has nested branches. Web and API checks separately rejoin before deployment can start. Use **Fit graph** to see the whole workflow. In Timeline, sibling steps share an indented group with a completed count.
+
+## Recovery and job batches
+
+- On **SyncInventory**, select **Check prices → Retry step**. Confirm to add a new attempt for that step alone. A driver needs both the optional `step_retry` capability and explicit permission on that step. Workflow retry remains a separate operation.
+- Open **Batches** or follow **OnboardCustomer → Provision workspace → View job batch**. Filter by outcome, inspect a member job or choose **Retry failed jobs**. This action covers every failed job in the batch, including other pages. Advance both retried jobs in the demo to release the waiting workflow.
+- A host driver must implement the actions it advertises. It should reject stale revisions, check permissions and keep successful results intact. Batch revisions must change after individual member retries too.

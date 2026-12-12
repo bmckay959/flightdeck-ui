@@ -3,13 +3,25 @@ export type Kind = 'workflows' | 'jobs';
 export type Capabilities = {
   api_version: string;
   driver: string;
-  features: Record<Kind | 'job_retry' | 'workflow_retry', boolean>;
+  features: Partial<Record<'step_retry' | 'batches' | 'batch_retry', boolean>> &
+    Record<Kind | 'job_retry' | 'workflow_retry', boolean>;
 };
 export type Overview = {
   counts: Record<Status, number>;
   series: Array<Record<Kind, number> & { start: string }>;
 };
+export type Batch = {
+  id: string;
+  name: string;
+  status: Status;
+  started_at: string;
+  counts: Overview['counts'];
+  revision: number;
+  total: number;
+  retryable: boolean;
+};
 export type Run = {
+  batch_id?: string;
   id: string;
   kind: Kind;
   name: string;
@@ -23,6 +35,8 @@ export type Run = {
 export type Detail = Run & {
   steps: {
     id?: string;
+    retryable?: boolean;
+    batch_id?: string;
     depends_on?: string[];
     name: string;
     description?: string;

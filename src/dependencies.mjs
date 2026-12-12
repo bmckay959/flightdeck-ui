@@ -37,3 +37,21 @@ export function dependencies(steps) {
   if (visited !== steps.length) return null;
   return { parents, children, levels, parallel: levels.some((level) => level.length > 1) };
 }
+
+// Keep the driver's chronology. Only group adjacent siblings whose full
+// prerequisite sets agree. Equal depth alone doesn't imply a shared fork.
+/** @param {NonNullable<ReturnType<typeof dependencies>> | null} graph
+ * @param {number} count */
+export function timelineGroups(graph, count) {
+  /** @type {number[][]} */
+  const groups = [];
+  let previous = '';
+  for (let i = 0; i < count; i++) {
+    const parents = graph?.parents[i] ?? [];
+    const key = [...parents].sort((a, b) => a - b).join(',');
+    if (key && previous === key) groups[groups.length - 1].push(i);
+    else groups.push([i]);
+    previous = key;
+  }
+  return groups;
+}

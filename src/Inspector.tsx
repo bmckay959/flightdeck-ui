@@ -1,3 +1,4 @@
+import { BatchDrawer } from './Batches';
 import { WorkflowRun } from './WorkflowRun';
 import { useState, useLayoutEffect, useRef } from 'react';
 import { RefreshCw, X, RotateCcw } from 'lucide-react';
@@ -20,7 +21,8 @@ export function Inspector({
   const ref = useRef<HTMLDialogElement>(null);
   const path = run.kind + '/' + encodeURIComponent(run.id);
   const state = useLoad<Detail>(path, tick);
-  const [ask, confirm] = useState<number>();
+  const [ask, confirm] = useState<{ revision: number; step?: { id: string; name: string } }>();
+  const [batch, openBatch] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const data = state?.value;
@@ -34,8 +36,9 @@ export function Inspector({
     if (busy || ask === undefined) return;
     setBusy(true);
     try {
-      await api(path + '/retry', ask);
-      setNotice('Retry accepted.');
+      const target = ask.step ? path + '/steps/' + encodeURIComponent(ask.step.id) : path;
+      await api(target + '/retry', ask.revision);
+      setNotice(ask.step ? 'Retry accepted for ' + ask.step.name + '.' : 'Retry accepted.');
     } catch (e) {
       setNotice((e as Error).message);
     } finally {
@@ -50,11 +53,13 @@ export function Inspector({
       <div className="actions">
         {ask !== undefined ? (
           <>
-            <h3>Retry {run.name}?</h3>
+            <h3>Retry {ask.step?.name ?? run.name}?</h3>
             <p>
-              {run.kind === 'jobs'
-                ? 'This will requeue this job.'
-                : 'This will continue the workflow from its failed step.'}{' '}
+              {ask.step
+                ? 'Only this step will run again. Completed branches keep their results.'
+                : run.kind === 'jobs'
+                  ? 'This will requeue this job.'
+                  : 'This will continue the workflow from its failed step.'}{' '}
               Previous attempts stay in the history.
             </p>
             <button disabled={busy} onClick={() => confirm(undefined)}>
@@ -95,7 +100,7 @@ export function Inspector({
                   className="primary"
                   onClick={() => {
                     setNotice('');
-                    confirm(data.revision);
+                    confirm({ revision: data.revision });
                   }}
                 >
                   <RotateCcw />
@@ -113,7 +118,10 @@ export function Inspector({
       aria-label={isWorkflow ? 'Workflow details' : 'Job details'}
       className={isWorkflow ? 'wide' : undefined}
       ref={ref}
-      onCancel={close}
+      onCancel={(event) => {
+        event.stopPropagation();
+        close();
+      }}
       onClick={(e) => {
         if (e.target === ref.current) close();
       }}
@@ -143,7 +151,19 @@ export function Inspector({
           {state?.error ? (
             <p role="alert">{state.error}</p>
           ) : data ? (
-            <WorkflowRun key={run.id} data={data} />
+            <WorkflowRun
+              openBatch={cap.features.batches ? openBatch : undefined}
+              key={run.id}
+              data={data}
+              retryStep={
+                cap.features.step_retry && !ask && !busy
+                  ? (id, name) => {
+                      setNotice('');
+                      confirm({ revision: data.revision, step: { id, name } });
+                    }
+                  : undefined
+              }
+            />
           ) : (
             <p className="empty">Loading workflow…</p>
           )}
@@ -205,6 +225,15 @@ export function Inspector({
           )}
           {actions}
         </section>
+      )}
+      {batch && (
+        <BatchDrawer
+          id={batch}
+          close={() => openBatch(undefined)}
+          cap={cap}
+          tick={tick}
+          refresh={refresh}
+        />
       )}
     </dialog>
   );
